@@ -257,12 +257,12 @@ internal sealed class CanvasResizeHandles
 	/// allowed; towards the image the region stops at the border, so its
 	/// screen-space size is constant at every zoom level.
 	/// </summary>
-	private static bool WithinExtent (double point, double center, EdgeSide side, double border, double tolerance)
+	private static bool WithinExtent (double point, double center, EdgeSide side, double imageSize, double tolerance)
 	{
 		return side switch {
 			// Grab from outside the image up to its border.
-			EdgeSide.Min => point >= center - tolerance && point <= border,
-			EdgeSide.Max => point >= border && point <= center + tolerance,
+			EdgeSide.Min => point >= center - tolerance && point <= 0,
+			EdgeSide.Max => point >= imageSize && point <= center + tolerance,
 			_ => Math.Abs (point - center) <= tolerance,
 		};
 	}
