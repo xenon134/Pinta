@@ -172,15 +172,18 @@ internal sealed class CanvasResizeHandles
 	}
 
 	/// <summary>
-	/// Position of a handle in view (window) coordinates. The centres sit on
-	/// the image border so that the handles are drawn outside the image.
+	/// Position of a handle in view (window) coordinates. The squares sit
+	/// entirely outside the image, flush against its border, inside the margin
+	/// reserved around the canvas (see <see cref="PintaCanvas.CanvasPadding"/>).
 	/// </summary>
 	private static PointD GetHandleCenter (Size view_size, ResizeHandle handle)
 	{
-		double left = 0;
-		double top = 0;
-		double right = view_size.Width;
-		double bottom = view_size.Height;
+		double half = HANDLE_SIZE / 2.0;
+
+		double left = -half;
+		double top = -half;
+		double right = view_size.Width + half;
+		double bottom = view_size.Height + half;
 
 		double x = handle switch {
 			ResizeHandle.NW or ResizeHandle.W or ResizeHandle.SW => left,
@@ -199,13 +202,16 @@ internal sealed class CanvasResizeHandles
 
 	/// <summary>
 	/// Test whether a view point lands on one of the handle squares.
-	/// Only the small squares are active, so drawing along the canvas edge
-	/// still reaches the current tool.
+	/// The grab region stops at the image border, so the resize cursor never
+	/// appears over canvas pixels and drawing along the canvas edge still
+	/// reaches the current tool.
 	/// </summary>
 	public static ResizeHandle HitTest (Size view_size, PointD view_point)
 	{
 		if (view_size.Width < MIN_VIEW_SIZE || view_size.Height < MIN_VIEW_SIZE)
 			return ResizeHandle.None;
+
+		double tolerance = HIT_SIZE / 2.0;
 
 		foreach (ResizeHandle handle in Enum.GetValues<ResizeHandle> ()) {
 			if (handle == ResizeHandle.None)
@@ -213,12 +219,52 @@ internal sealed class CanvasResizeHandles
 
 			PointD center = GetHandleCenter (view_size, handle);
 
-			if (Math.Abs (view_point.X - center.X) <= HIT_SIZE / 2.0 &&
-			    Math.Abs (view_point.Y - center.Y) <= HIT_SIZE / 2.0)
-				return handle;
+			if (!WithinExtent (view_point.X, center.X, XSideOf (handle), view_size.Width, tolerance))
+				continue;
+
+			if (!WithinExtent (view_point.Y, center.Y, YSideOf (handle), view_size.Height, tolerance))
+				continue;
+
+			return handle;
 		}
 
 		return ResizeHandle.None;
+	}
+
+	private enum EdgeSide
+	{
+		Min,
+		Max,
+		Middle,
+	}
+
+	private static EdgeSide XSideOf (ResizeHandle handle)
+		=> handle switch {
+			ResizeHandle.NW or ResizeHandle.W or ResizeHandle.SW => EdgeSide.Min,
+			ResizeHandle.NE or ResizeHandle.E or ResizeHandle.SE => EdgeSide.Max,
+			_ => EdgeSide.Middle,
+		};
+
+	private static EdgeSide YSideOf (ResizeHandle handle)
+		=> handle switch {
+			ResizeHandle.NW or ResizeHandle.N or ResizeHandle.NE => EdgeSide.Min,
+			ResizeHandle.SW or ResizeHandle.S or ResizeHandle.SE => EdgeSide.Max,
+			_ => EdgeSide.Middle,
+		};
+
+	/// <summary>
+	/// One axis of the handle hit test. Along the edge the full tolerance is
+	/// allowed; towards the image the region stops at the border, so its
+	/// screen-space size is constant at every zoom level.
+	/// </summary>
+	private static bool WithinExtent (double point, double center, EdgeSide side, double border, double tolerance)
+	{
+		return side switch {
+			// Grab from outside the image up to its border.
+			EdgeSide.Min => point >= center - tolerance && point <= border,
+			EdgeSide.Max => point >= border && point <= center + tolerance,
+			_ => Math.Abs (point - center) <= tolerance,
+		};
 	}
 
 	/// <summary>

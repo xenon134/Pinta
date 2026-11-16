@@ -521,7 +521,14 @@ internal sealed partial class PintaCanvas
 	private void OnViewSizeChanged (object? o, System.EventArgs args)
 	{
 		Size viewSize = document.Workspace.ViewSize;
-		SetSizeRequest (viewSize.Width, viewSize.Height);
+
+		// The request must match the rendered paintable exactly, which includes
+		// the transparent margin around the image (see UpdateCanvas ()). With a
+		// smaller request, GtkPicture shrinks and centres its content to fit the
+		// allocation, so the image would drift away from the position the
+		// pointer-coordinate conversion assumes.
+		int padding = (int) CanvasPadding;
+		SetSizeRequest (viewSize.Width + 2 * padding, viewSize.Height + 2 * padding);
 	}
 
 	#region Selection outline animation

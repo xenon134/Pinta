@@ -928,22 +928,29 @@ internal sealed class MainWindow
 
 	private void ZoomToWindow_Activated (object sender, EventArgs e)
 	{
-		// The image is small enough to fit in the window
-		if (PintaCore.Workspace.ImageFitsInWindow) {
+		int image_x = PintaCore.Workspace.ImageSize.Width;
+		int image_y = PintaCore.Workspace.ImageSize.Height;
+
+		var canvas_viewport = PintaCore.Workspace.ActiveWorkspace.Canvas.Parent!;
+
+		int window_x = canvas_viewport.GetAllocatedWidth ();
+		int window_y = canvas_viewport.GetAllocatedHeight ();
+
+		// The scrollable area is the image plus the transparent margin drawn
+		// around it (CanvasResizeHandles), so "fits" and the fit ratio must
+		// leave room for that margin too, or fit-to-window would still show
+		// scrollbars.
+		int margin = CanvasWindow.CanvasMargin;
+		int padding = 2 * margin;
+
+		if (image_x + padding <= window_x && image_y + padding <= window_y) {
+			// The image is small enough to fit in the window
 			PintaCore.Actions.View.ActualSize.Activate ();
 		} else {
-			int image_x = PintaCore.Workspace.ImageSize.Width;
-			int image_y = PintaCore.Workspace.ImageSize.Height;
-
-			var canvas_viewport = PintaCore.Workspace.ActiveWorkspace.Canvas.Parent!;
-
-			int window_x = canvas_viewport.GetAllocatedWidth ();
-			int window_y = canvas_viewport.GetAllocatedHeight ();
-
 			double ratio =
 				(image_x / (double) window_x >= image_y / (double) window_y)
-				? (window_x - 20) / (double) image_x
-				: (window_y - 20) / (double) image_y;
+				? (window_x - padding - 4) / (double) image_x
+				: (window_y - padding - 4) / (double) image_y;
 
 			// The image is more constrained by width than height
 

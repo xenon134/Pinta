@@ -514,4 +514,11 @@ public sealed partial class CanvasWindow
 		=> new (
 			widgetPoint.X - PintaCanvas.CanvasPadding,
 			widgetPoint.Y - PintaCanvas.CanvasPadding);
+
+	/// <summary>
+	/// Width of the transparent margin drawn around the image on each side, in
+	/// view pixels. The scrollable area is the image plus this margin, so fit
+	/// calculations must leave room for it.
+	/// </summary>
+	public static int CanvasMargin => (int) PintaCanvas.CanvasPadding;
 }
