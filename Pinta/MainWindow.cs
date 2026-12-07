@@ -621,18 +621,16 @@ internal sealed class MainWindow
 		Gtk.Box layers_content = RibbonBar.CreateContent ();
 		layers_content.Append (layers_button);
 
-		// --- Tool options: contextual controls for the active tool, pinned to
-		// the right-hand end of the ribbon.
+		// --- Tool options: contextual controls for the active tool. They follow
+		// the ribbon groups directly so that there is no empty stretch between
+		// the Layers group and the options.
 		Gtk.Box tool_options = RibbonBar.CreateContent ();
 		tool_options.MarginStart = 6;
 		tool_options.MarginEnd = 6;
-		tool_options.Halign = Gtk.Align.End;
-		// Stop the contextual options from inheriting horizontal expand from
-		// their children: otherwise they reserve half of the ribbon's spare
-		// width while drawing right-aligned, and the group scroller is left
-		// too narrow (and shows a scrollbar even in a wide window).
-		tool_options.Hexpand = false;
-		tool_options.HexpandSet = true;
+		// Take the ribbon's leftover width so that the option widgets are not
+		// clipped while there is still unused space to the right. They stay
+		// anchored after the groups, since this is the last ribbon child.
+		tool_options.Hexpand = true;
 		PintaCore.Chrome.InitializeToolToolBar (tool_options);
 
 		Gtk.Widget selection_group = RibbonBar.CreateGroup (Translations.GetString ("Selection"), selection_content);
@@ -664,14 +662,16 @@ internal sealed class MainWindow
 		groups.Append (layers_group);
 
 		// The groups live in a horizontal scroller so that every control stays
-		// reachable when the window is narrower than the full ribbon, while the
-		// tool options stay pinned at the right. In a wide window the scroller
-		// simply expands and no scrollbar is shown.
+		// reachable when the window is narrower than the full ribbon. The
+		// scroller keeps its natural width rather than expanding, so the tool
+		// options sit directly after the Layers group instead of across a large
+		// empty stretch.
 		Gtk.ScrolledWindow group_scroller = Gtk.ScrolledWindow.New ();
-		group_scroller.Hexpand = true;
+		group_scroller.Hexpand = false;
 		group_scroller.Vexpand = false;
 		group_scroller.HscrollbarPolicy = Gtk.PolicyType.Automatic;
 		group_scroller.VscrollbarPolicy = Gtk.PolicyType.Never;
+		group_scroller.PropagateNaturalWidth = true;
 		group_scroller.PropagateNaturalHeight = true;
 		group_scroller.Child = groups;
 		group_scroller.AddCssClass ("ribbon-scroller");

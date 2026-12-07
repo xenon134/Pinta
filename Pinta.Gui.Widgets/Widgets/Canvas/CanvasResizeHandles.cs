@@ -283,13 +283,13 @@ internal sealed class CanvasResizeHandles
 			_ => null,
 		};
 
-	public void Draw (Gtk.Snapshot snapshot, Size view_size, double scale, Gtk.Widget widget)
+	public void Draw (Gtk.Snapshot snapshot, Size view_size, double scale)
 	{
 		if (view_size.Width < MIN_VIEW_SIZE || view_size.Height < MIN_VIEW_SIZE)
 			return;
 
 		if (IsDragging)
-			DrawRubberBand (snapshot, view_size, scale, widget);
+			DrawRubberBand (snapshot, view_size, scale);
 
 		Gdk.RGBA fill = new () { Red = 1, Green = 1, Blue = 1, Alpha = 1 };
 		Gdk.RGBA border = new () { Red = 0.25f, Green = 0.25f, Blue = 0.25f, Alpha = 1 };
@@ -315,7 +315,7 @@ internal sealed class CanvasResizeHandles
 		}
 	}
 
-	private void DrawRubberBand (Gtk.Snapshot snapshot, Size view_size, double scale, Gtk.Widget widget)
+	private void DrawRubberBand (Gtk.Snapshot snapshot, Size view_size, double scale)
 	{
 		float width = (float) (PreviewSize.Width * scale);
 		float height = (float) (PreviewSize.Height * scale);
@@ -339,36 +339,9 @@ internal sealed class CanvasResizeHandles
 		stroke.SetDash ([4.0f, 4.0f]);
 		Gdk.RGBA accent = new () { Red = 0.0f, Green = 0.4f, Blue = 0.75f, Alpha = 1 };
 		snapshot.AppendStroke (path, stroke, accent);
-
-		DrawSizeLabel (snapshot, widget, view_size, x, y, width, height);
 	}
 
 	private bool IsEastAnchored => TargetAnchor is Anchor.NE or Anchor.E or Anchor.SE;
 
 	private bool IsSouthAnchored => TargetAnchor is Anchor.SW or Anchor.S or Anchor.SE;
-
-	private static void DrawSizeLabel (Gtk.Snapshot snapshot, Gtk.Widget widget, Size view_size, float x, float y, float width, float height)
-	{
-		Pango.Layout layout = widget.CreatePangoLayout ($"{Math.Round (width)} × {Math.Round (height)}");
-		layout.GetPixelSize (out int textWidth, out int textHeight);
-
-		// Keep the label inside the image so that it stays visible even when
-		// the preview extends beyond the canvas.
-		float label_x = Math.Clamp (x + width - textWidth - 12, 0, Math.Max (0, (float) view_size.Width - textWidth - 8));
-		float label_y = Math.Clamp (y + height - textHeight - 12, 0, Math.Max (0, (float) view_size.Height - textHeight - 8));
-
-		Graphene.Rect background = Graphene.Rect.Alloc ();
-		background.Init (label_x - 4, label_y - 3, textWidth + 8, textHeight + 6);
-
-		Gsk.PathBuilder builder = Gsk.PathBuilder.New ();
-		builder.AddRect (background);
-		Gdk.RGBA background_colour = new () { Red = 0, Green = 0, Blue = 0, Alpha = 0.75f };
-		snapshot.AppendFill (builder.ToPath (), Gsk.FillRule.Winding, background_colour);
-
-		snapshot.Save ();
-		snapshot.Translate (new Graphene.Point { X = label_x, Y = label_y });
-		Gdk.RGBA text_colour = new () { Red = 1, Green = 1, Blue = 1, Alpha = 1 };
-		snapshot.AppendLayout (layout, text_colour);
-		snapshot.Restore ();
-	}
 }

@@ -104,6 +104,8 @@ internal sealed partial class PintaCanvas
 
 	internal bool IsCanvasResizing => resize_handles.IsDragging;
 
+	internal Size ResizePreviewSize => resize_handles.PreviewSize;
+
 	internal ResizeHandle HitTestCanvasResizeHandle (PointD view_point)
 		=> CanvasResizeHandles.HitTest (document.Workspace.ViewSize, view_point);
 
@@ -238,14 +240,21 @@ internal sealed partial class PintaCanvas
 		DrawCanvasTexture (snapshot, modified_area, canvasViewBounds);
 		DrawSelection (snapshot, canvasViewBounds);
 		DrawHandles (snapshot, canvasViewBounds);
-		resize_handles.Draw (snapshot, viewSize, document.Workspace.Scale, this);
+		resize_handles.Draw (snapshot, viewSize, document.Workspace.Scale);
 		DrawCanvasGrid (snapshot, canvasViewBounds);
 		DrawCanvasAxonometricGrid (snapshot, canvasViewBounds);
 
 		// In the future, this would be cleaner to implement as a custom widget once gir.core supports virtual methods
 		// (in particular, zooming might be easier when we have control over the size allocation)
 		// For now, we just use a Gtk.Picture widget with a custom Gdk.Paintable for its contents.
-		Gdk.Paintable? paintable = snapshot.ToPaintable (size: null);
+		// The paintable's size must stay fixed at the padded canvas size: drawing that
+		// extends beyond it (e.g. the resize preview) would otherwise enlarge the
+		// paintable, and Gtk.Picture would scale and re-center the whole canvas.
+		Graphene.Size paddedSize = new () {
+			Width = (float) viewSize.Width + 2 * padding,
+			Height = (float) viewSize.Height + 2 * padding,
+		};
+		Gdk.Paintable? paintable = snapshot.ToPaintable (paddedSize);
 		if (paintable is not null)
 			Paintable = paintable;
 		else

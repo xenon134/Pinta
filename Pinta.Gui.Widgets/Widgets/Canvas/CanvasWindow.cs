@@ -40,6 +40,7 @@ public sealed partial class CanvasWindow
 	private ToolManager tools = null!;
 
 	private PintaCanvas canvas;
+	private CanvasResizeOverlay resize_overlay;
 	private Ruler horizontal_ruler;
 	private Ruler vertical_ruler;
 	private Gtk.ScrolledWindow scrolled_window;
@@ -59,6 +60,7 @@ public sealed partial class CanvasWindow
 	public Gtk.Widget Canvas { get { return canvas; } }
 
 	[MemberNotNull (nameof (canvas))]
+	[MemberNotNull (nameof (resize_overlay))]
 	[MemberNotNull (nameof (horizontal_ruler), nameof (vertical_ruler))]
 	[MemberNotNull (nameof (scrolled_window), nameof (horizontal_scrollbar), nameof (vertical_scrollbar))]
 	[MemberNotNull (nameof (motion_controller), nameof (drag_controller), nameof (gesture_zoom))]
@@ -97,6 +99,24 @@ public sealed partial class CanvasWindow
 		scrolledWindow.Vexpand = true;
 		scrolledWindow.Child = viewPort;
 
+		// The size label is drawn above the canvas viewport so that it can
+		// follow the pointer outside the image while resizing the canvas.
+		CanvasResizeOverlay resizeOverlay = CanvasResizeOverlay.New ();
+
+		Gtk.Overlay canvasOverlay = Gtk.Overlay.New ();
+		canvasOverlay.Child = scrolledWindow;
+		canvasOverlay.AddOverlay (resizeOverlay);
+
+		// A cancelled drag must not leave the size label on screen or keep the
+		// canvas in its preview state.
+		dragController.OnCancel += (_, _) => {
+			if (!canvas.IsCanvasResizing)
+				return;
+
+			resizeOverlay.HideLabel ();
+			canvas.CancelCanvasResize ();
+		};
+
 		Ruler horizontalRuler = Ruler.New (Gtk.Orientation.Horizontal);
 		horizontalRuler.Metric = MetricType.Pixels;
 		horizontalRuler.Visible = false;
@@ -125,11 +145,12 @@ public sealed partial class CanvasWindow
 
 		Attach (horizontalRuler, 1, 0, 1, 1);
 		Attach (verticalRuler, 0, 1, 1, 1);
-		Attach (scrolledWindow, 1, 1, 1, 1);
+		Attach (canvasOverlay, 1, 1, 1, 1);
 
 		// --- References to keep
 
 		this.canvas = canvas;
+		this.resize_overlay = resizeOverlay;
 
 		scrolled_window = scrolledWindow;
 		gesture_zoom = gestureZoom;
@@ -395,6 +416,7 @@ public sealed partial class CanvasWindow
 		ResizeHandle resizeHandle = canvas.HitTestCanvasResizeHandle (viewPoint);
 		if (resizeHandle != ResizeHandle.None) {
 			canvas.BeginCanvasResize (resizeHandle, viewPoint);
+			UpdateResizeLabel (rootPoint);
 			return;
 		}
 
@@ -420,6 +442,7 @@ public sealed partial class CanvasWindow
 
 		if (canvas.IsCanvasResizing) {
 			canvas.UpdateCanvasResize (viewPoint);
+			UpdateResizeLabel (rootPoint);
 			return;
 		}
 
@@ -449,6 +472,7 @@ public sealed partial class CanvasWindow
 		viewPoint = ToImageViewPoint (viewPoint);
 
 		if (canvas.IsCanvasResizing) {
+			resize_overlay.HideLabel ();
 			canvas.CommitCanvasResize ();
 			return;
 		}
@@ -514,6 +538,12 @@ public sealed partial class CanvasWindow
 		=> new (
 			widgetPoint.X - PintaCanvas.CanvasPadding,
 			widgetPoint.Y - PintaCanvas.CanvasPadding);
+
+	private void UpdateResizeLabel (PointD rootPoint)
+	{
+		this.TranslateCoordinates (resize_overlay, rootPoint, out PointD overlayPoint);
+		resize_overlay.ShowLabel (canvas.ResizePreviewSize, overlayPoint);
+	}
 
 	/// <summary>
 	/// Width of the transparent margin drawn around the image on each side, in
