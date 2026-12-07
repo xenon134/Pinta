@@ -42,6 +42,9 @@ internal sealed partial class PreferencesDialog
 	[Gtk.Connect ("startup_color_row")]
 	private Adw.ActionRow startup_color_row;
 
+	[Gtk.Connect ("autopaste_switchrow")]
+	private Adw.SwitchRow autopaste_row;
+
 	private PintaColorButton startup_color_button = null!;
 
 	public static PreferencesDialog New (IChromeService chrome, IPaletteService palette, ISettingsService settings)
@@ -72,6 +75,7 @@ internal sealed partial class PreferencesDialog
 		Adw.ComboRow.SelectedPropertyDefinition.Notify (color_scheme_row, OnColorSchemeChanged);
 		Adw.SwitchRow.ActivePropertyDefinition.Notify (menubar_row, OnMenuBarChanged);
 		Adw.SwitchRow.ActivePropertyDefinition.Notify (selection_anim_row, OnSelectionAnimChanged);
+		Adw.SwitchRow.ActivePropertyDefinition.Notify (autopaste_row, OnAutopasteChanged);
 		Adw.SpinRow.ValuePropertyDefinition.Notify (startup_width_row, OnStartupWidthChanged);
 		Adw.SpinRow.ValuePropertyDefinition.Notify (startup_height_row, OnStartupHeightChanged);
 		Adw.ComboRow.SelectedPropertyDefinition.Notify (startup_background_row, OnStartupBackgroundChanged);
@@ -106,6 +110,10 @@ internal sealed partial class PreferencesDialog
 			Pinta.Core.SettingNames.CANVAS_SELECTION_ANIMATED,
 			Pinta.Core.SettingDefaults.CANVAS_SELECTION_ANIMATED);
 		selection_anim_row.Active = selectionAnimated;
+
+		autopaste_row.Active = settings.GetSetting (
+			Pinta.Core.SettingNames.AUTOPASTE_ON_NEW_IMAGE,
+			Pinta.Core.SettingDefaults.AUTOPASTE_ON_NEW_IMAGE);
 
 		startup_width_row.Value = settings.GetSetting (SettingNames.STARTUP_IMAGE_WIDTH, 800);
 		startup_height_row.Value = settings.GetSetting (SettingNames.STARTUP_IMAGE_HEIGHT, 600);
@@ -154,6 +162,11 @@ internal sealed partial class PreferencesDialog
 	private void OnSelectionAnimChanged (Object sender, NotifySignalArgs args)
 	{
 		settings.PutSetting (Pinta.Core.SettingNames.CANVAS_SELECTION_ANIMATED, selection_anim_row.Active);
+	}
+
+	private void OnAutopasteChanged (Object sender, NotifySignalArgs args)
+	{
+		settings.PutSetting (Pinta.Core.SettingNames.AUTOPASTE_ON_NEW_IMAGE, autopaste_row.Active);
 	}
 
 	private void OnStartupWidthChanged (Object sender, NotifySignalArgs args)

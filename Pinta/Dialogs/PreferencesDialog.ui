@@ -104,6 +104,12 @@
                 <property name="visible">False</property>
               </object>
             </child>
+            <child>
+              <object class="AdwSwitchRow" id="autopaste_switchrow">
+                <property name="title" translatable="yes">Paste Clipboard Image</property>
+                <property name="subtitle" translatable="yes">Starts new images from the clipboard contents when the clipboard contains an image.</property>
+              </object>
+            </child>
           </object>
         </child>
       </object>

@@ -305,6 +305,39 @@ public sealed class WorkspaceManager : IWorkspaceService
 		return doc;
 	}
 
+	/// <summary>
+	/// Creates a new Document sized to the image currently on the clipboard.
+	/// Returns false if the clipboard does not contain an image.
+	/// </summary>
+	public async Task<bool> NewDocumentFromClipboard ()
+	{
+		Gdk.Texture? texture = await GdkExtensions.GetDefaultClipboard ().ReadTextureAsync ();
+
+		if (texture is null)
+			return false;
+
+		NewDocumentFromImage (texture.ToSurface ());
+
+		return true;
+	}
+
+	/// <summary>
+	/// Creates a new Document from the clipboard image, unless the user has
+	/// disabled automatic pasting in the preferences.
+	/// Returns false if no document was created.
+	/// </summary>
+	public async Task<bool> NewDocumentFromClipboardIfEnabled ()
+	{
+		bool enabled = PintaCore.Settings.GetSetting (
+			SettingNames.AUTOPASTE_ON_NEW_IMAGE,
+			SettingDefaults.AUTOPASTE_ON_NEW_IMAGE);
+
+		if (!enabled)
+			return false;
+
+		return await NewDocumentFromClipboard ();
+	}
+
 	// TODO: Standardize add to recent files
 	/// <returns>Flag that indicates if file was opened successfully</returns>
 	public bool OpenFile (

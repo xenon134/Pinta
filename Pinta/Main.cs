@@ -29,6 +29,7 @@ using System.Collections.Generic;
 using System.CommandLine;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Pinta.Core;
 
 namespace Pinta;
@@ -142,7 +143,9 @@ internal sealed class MainClass
 		app.RunWithSynchronizationContext (null);
 	}
 
-	private static void OpenFilesFromCommandLine (IEnumerable<string> files)
+	private const int WINDOW_ACTIVE_TIMEOUT_MS = 1000;
+
+	private static async void OpenFilesFromCommandLine (IEnumerable<string> files)
 	{
 		// Ignore the process serial number parameter on Mac OS X
 		if (PintaCore.System.OperatingSystem == OS.Mac && files.Any ()) {
@@ -155,26 +158,52 @@ internal sealed class MainClass
 			foreach (var file in files) {
 				PintaCore.Workspace.OpenFile (Gio.FileHelper.NewForCommandlineArg (file));
 			}
-		} else {
-			// Create a blank document
-			int width = PintaCore.Settings.GetSetting<int> (SettingNames.STARTUP_IMAGE_WIDTH, 800);
-			int height = PintaCore.Settings.GetSetting<int> (SettingNames.STARTUP_IMAGE_HEIGHT, 600);
-			BackgroundType background = (BackgroundType) PintaCore.Settings.GetSetting<int> (
-				SettingNames.STARTUP_IMAGE_BACKGROUND,
-				(int) BackgroundType.White);
+			return;
+		}
 
-			Cairo.Color backgroundColor = background switch {
-				BackgroundType.Transparent => Cairo.Color.Transparent,
-				// "Custom" in the Preferences dialog: use the color chosen there.
-				BackgroundType.SecondaryColor => Cairo.Color.FromHex (PintaCore.Settings.GetSetting (
-					SettingNames.STARTUP_IMAGE_BACKGROUND_COLOR,
-					Cairo.Color.Black.ToHex ())) ?? Cairo.Color.Black,
-				_ => Cairo.Color.White,
-			};
+		// Some windowing systems (e.g. Wayland) only expose the clipboard once
+		// the window has focus, which happens after the activate handler has
+		// returned. Wait briefly so the startup image can come from the clipboard.
+		await WaitForWindowActive (PintaCore.Chrome.MainWindow, WINDOW_ACTIVE_TIMEOUT_MS);
 
-			PintaCore.Workspace.NewDocument (
-				new Core.Size (width, height),
-				backgroundColor);
+		// Start from the clipboard image if there is one, matching the
+		// behaviour of "Paste Into New Image".
+		if (await PintaCore.Workspace.NewDocumentFromClipboardIfEnabled ())
+			return;
+
+		// Create a blank document
+		int width = PintaCore.Settings.GetSetting<int> (SettingNames.STARTUP_IMAGE_WIDTH, 800);
+		int height = PintaCore.Settings.GetSetting<int> (SettingNames.STARTUP_IMAGE_HEIGHT, 600);
+		BackgroundType background = (BackgroundType) PintaCore.Settings.GetSetting<int> (
+			SettingNames.STARTUP_IMAGE_BACKGROUND,
+			(int) BackgroundType.White);
+
+		Cairo.Color backgroundColor = background switch {
+			BackgroundType.Transparent => Cairo.Color.Transparent,
+			// "Custom" in the Preferences dialog: use the color chosen there.
+			BackgroundType.SecondaryColor => Cairo.Color.FromHex (PintaCore.Settings.GetSetting (
+				SettingNames.STARTUP_IMAGE_BACKGROUND_COLOR,
+				Cairo.Color.Black.ToHex ())) ?? Cairo.Color.Black,
+			_ => Cairo.Color.White,
+		};
+
+		PintaCore.Workspace.NewDocument (
+			new Core.Size (width, height),
+			backgroundColor);
+	}
+
+	/// <summary>
+	/// Waits for the window to receive focus, or for the timeout to expire.
+	/// </summary>
+	private static async Task WaitForWindowActive (Gtk.Window window, int timeout_ms)
+	{
+		const int poll_interval_ms = 25;
+
+		for (int elapsed = 0; elapsed < timeout_ms; elapsed += poll_interval_ms) {
+			if (window.IsActive)
+				return;
+
+			await Task.Delay (poll_interval_ms);
 		}
 	}
 

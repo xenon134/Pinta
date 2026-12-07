@@ -63,6 +63,11 @@ internal sealed class NewDocumentAction : IActionHandler
 
 	private async void Activated (object sender, EventArgs e)
 	{
+		// Start from the clipboard image when there is one, which is quicker
+		// than the New Image dialog and matches "Paste Into New Image".
+		if (await workspace.NewDocumentFromClipboardIfEnabled ())
+			return;
+
 		NewImageDialogOptions options = await GetDialogOptions ();
 
 		NewImageOptions? response = await PromptNewImage (options);

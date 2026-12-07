@@ -56,12 +56,9 @@ internal sealed class PasteIntoNewImageAction : IActionHandler
 
 	private async void Activated (object sender, EventArgs e)
 	{
-		var cb = GdkExtensions.GetDefaultClipboard ();
-		Gdk.Texture? cb_texture = await cb.ReadTextureAsync ();
+		if (await workspace.NewDocumentFromClipboard ())
+			return;
 
-		if (cb_texture is not null)
-			workspace.NewDocumentFromImage (cb_texture.ToSurface ());
-		else
-			await PasteAction.ShowClipboardEmptyDialog (chrome);
+		await PasteAction.ShowClipboardEmptyDialog (chrome);
 	}
 }

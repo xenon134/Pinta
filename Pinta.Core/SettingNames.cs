@@ -18,6 +18,8 @@ public static class SettingNames
 
 	public const string CANVAS_SELECTION_ANIMATED = "canvas-selection-animated";
 
+	public const string AUTOPASTE_ON_NEW_IMAGE = "autopaste-on-new-image";
+
 	internal const string PRIMARY_COLOR = "primary-color";
 	internal const string SECONDARY_COLOR = "secondary-color";
 	internal const string RECENT_COLORS = "recently-used-colors";
@@ -32,4 +34,6 @@ public static class SettingNames
 public static class SettingDefaults
 {
 	public const bool CANVAS_SELECTION_ANIMATED = true;
+
+	public const bool AUTOPASTE_ON_NEW_IMAGE = true;
 }
