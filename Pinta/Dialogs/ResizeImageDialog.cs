@@ -33,44 +33,38 @@ namespace Pinta;
 [GObject.Subclass<Gtk.Dialog>]
 public sealed partial class ResizeImageDialog
 {
-	private Gtk.SpinButton percentage_spinner;
-	private Gtk.SpinButton width_spinner;
-	private Gtk.SpinButton height_spinner;
+	private Gtk.SpinButton horizontal_spinner;
+	private Gtk.SpinButton vertical_spinner;
+	private Gtk.Label horizontal_units;
+	private Gtk.Label vertical_units;
 	private Gtk.CheckButton aspect_checkbox;
 	private Gtk.CheckButton percentage_radio;
 	private Gtk.CheckButton absolute_radio;
-	private Gtk.ComboBoxText resampling_combobox;
+	private Gtk.CheckButton[] resampling_radios;
 
 	private IWorkspaceService workspace = null!; // NRT - set by factory method
 	private ISettingsService settings = null!;
 
 	private bool value_changing;
+	private bool use_percentage;
 
 	const int SPACING = 6;
 
-	[MemberNotNull (nameof (percentage_spinner), nameof (width_spinner), nameof (height_spinner))]
-	[MemberNotNull (nameof (aspect_checkbox), nameof (absolute_radio), nameof (percentage_radio), nameof (resampling_combobox))]
+	[MemberNotNull (nameof (horizontal_spinner), nameof (vertical_spinner))]
+	[MemberNotNull (nameof (horizontal_units), nameof (vertical_units))]
+	[MemberNotNull (nameof (aspect_checkbox), nameof (absolute_radio), nameof (percentage_radio), nameof (resampling_radios))]
 	partial void Initialize ()
 	{
-		BoxStyle spacedHorizontal = new (
-			orientation: Gtk.Orientation.Horizontal,
-			spacing: SPACING);
+		Gtk.SpinButton horizontalSpinner = Gtk.SpinButton.NewWithRange (1, int.MaxValue, 1);
+		horizontalSpinner.OnValueChanged += horizontalSpinner_ValueChanged;
+		horizontalSpinner.SetActivatesDefaultImmediate (true);
 
-		BoxStyle spacedVertical = new (
-			orientation: Gtk.Orientation.Vertical,
-			spacing: SPACING);
+		Gtk.SpinButton verticalSpinner = Gtk.SpinButton.NewWithRange (1, int.MaxValue, 1);
+		verticalSpinner.OnValueChanged += verticalSpinner_ValueChanged;
+		verticalSpinner.SetActivatesDefaultImmediate (true);
 
-		Gtk.SpinButton percentageSpinner = Gtk.SpinButton.NewWithRange (1, int.MaxValue, 1);
-		percentageSpinner.OnValueChanged += percentageSpinner_ValueChanged;
-		percentageSpinner.SetActivatesDefaultImmediate (true);
-
-		Gtk.SpinButton widthSpinner = Gtk.SpinButton.NewWithRange (1, int.MaxValue, 1);
-		widthSpinner.OnValueChanged += widthSpinner_ValueChanged;
-		widthSpinner.SetActivatesDefaultImmediate (true);
-
-		Gtk.SpinButton heightSpinner = Gtk.SpinButton.NewWithRange (1, int.MaxValue, 1);
-		heightSpinner.OnValueChanged += heightSpinner_ValueChanged;
-		heightSpinner.SetActivatesDefaultImmediate (true);
+		Gtk.Label horizontalUnits = CreateUnitsLabel ();
+		Gtk.Label verticalUnits = CreateUnitsLabel ();
 
 		Gtk.CheckButton aspectCheckbox = Gtk.CheckButton.NewWithLabel (Translations.GetString ("Maintain aspect ratio"));
 
@@ -78,76 +72,53 @@ public sealed partial class ResizeImageDialog
 		resetButton.WidthRequest = 24;
 		resetButton.HeightRequest = 24;
 		resetButton.TooltipText = Translations.GetString ("Reset to image size");
+		resetButton.Valign = Gtk.Align.Center;
 		resetButton.OnClicked += OnResetButtonClicked;
 
-		Gtk.CheckButton percentageRadio = Gtk.CheckButton.NewWithLabel (Translations.GetString ("By percentage:"));
-		percentageRadio.BindProperty (
-			Gtk.CheckButton.ActivePropertyDefinition.UnmanagedName,
-			percentageSpinner,
-			Gtk.SpinButton.SensitivePropertyDefinition.UnmanagedName,
-			GObject.BindingFlags.SyncCreate);
+		Gtk.CheckButton percentageRadio = Gtk.CheckButton.NewWithLabel (Translations.GetString ("Percentage"));
+		percentageRadio.OnToggled += OnUnitsChanged;
 
-		Gtk.CheckButton absoluteRadio = Gtk.CheckButton.NewWithLabel (Translations.GetString ("By absolute size:"));
+		Gtk.CheckButton absoluteRadio = Gtk.CheckButton.NewWithLabel (Translations.GetString ("Pixels"));
 		absoluteRadio.SetGroup (percentageRadio);
-		absoluteRadio.BindProperty (
-			Gtk.CheckButton.ActivePropertyDefinition.UnmanagedName,
-			widthSpinner,
-			Gtk.SpinButton.SensitivePropertyDefinition.UnmanagedName,
-			GObject.BindingFlags.SyncCreate);
-		absoluteRadio.BindProperty (
-			Gtk.CheckButton.ActivePropertyDefinition.UnmanagedName,
-			heightSpinner,
-			Gtk.SpinButton.SensitivePropertyDefinition.UnmanagedName,
-			GObject.BindingFlags.SyncCreate);
-		absoluteRadio.BindProperty (
-			Gtk.CheckButton.ActivePropertyDefinition.UnmanagedName,
-			aspectCheckbox,
-			Gtk.CheckButton.SensitivePropertyDefinition.UnmanagedName,
-			GObject.BindingFlags.SyncCreate);
-		absoluteRadio.BindProperty (
-			Gtk.CheckButton.ActivePropertyDefinition.UnmanagedName,
-			resetButton,
-			Gtk.Button.SensitivePropertyDefinition.UnmanagedName,
-			GObject.BindingFlags.SyncCreate);
+		absoluteRadio.OnToggled += OnUnitsChanged;
 
-		Gtk.ComboBoxText resamplingCombobox = CreateResamplingCombobox ();
+		Gtk.CheckButton bicubicRadio = Gtk.CheckButton.NewWithLabel (resampling_modes[0].GetLabel ());
+		Gtk.CheckButton nearestRadio = Gtk.CheckButton.NewWithLabel (resampling_modes[1].GetLabel ());
+		nearestRadio.SetGroup (bicubicRadio);
+		bicubicRadio.Active = true;
 
-		Gtk.Box hboxPercent = GtkExtensions.Box (
-			spacedHorizontal,
-			[
-				percentageRadio,
-				percentageSpinner,
-				Gtk.Label.New ("%"),
-			]);
+		Gtk.Label byLabel = Gtk.Label.New (Translations.GetString ("By:"));
+		byLabel.Halign = Gtk.Align.Start;
 
-		Gtk.Label widthLabel = Gtk.Label.New (Translations.GetString ("Width:"));
-		widthLabel.Halign = Gtk.Align.End;
+		Gtk.Label horizontalLabel = Gtk.Label.New (Translations.GetString ("Horizontal:"));
+		horizontalLabel.Halign = Gtk.Align.Start;
 
-		Gtk.Label heightLabel = Gtk.Label.New (Translations.GetString ("Height:"));
-		heightLabel.Halign = Gtk.Align.End;
+		Gtk.Label verticalLabel = Gtk.Label.New (Translations.GetString ("Vertical:"));
+		verticalLabel.Halign = Gtk.Align.Start;
+
+		Gtk.Label resamplingLabel = Gtk.Label.New (Translations.GetString ("Resampling:"));
+		resamplingLabel.Halign = Gtk.Align.Start;
 
 		Gtk.Grid grid = Gtk.Grid.New ();
 		grid.RowSpacing = SPACING;
 		grid.ColumnSpacing = SPACING;
 		grid.ColumnHomogeneous = false;
-		grid.Attach (widthLabel, 0, 0, 1, 1);
-		grid.Attach (widthSpinner, 1, 0, 1, 1);
-		grid.Attach (Gtk.Label.New (Translations.GetString ("pixels")), 2, 0, 1, 1);
-		grid.Attach (resetButton, 3, 0, 1, 1);
-		grid.Attach (heightLabel, 0, 1, 1, 1);
-		grid.Attach (heightSpinner, 1, 1, 1, 1);
-		grid.Attach (Gtk.Label.New (Translations.GetString ("pixels")), 2, 1, 1, 1);
-		grid.Attach (aspectCheckbox, 0, 2, 3, 1);
-		grid.Attach (Gtk.Label.New (Translations.GetString ("Resampling:")), 0, 3, 1, 1);
-		grid.Attach (resamplingCombobox, 1, 3, 2, 1);
-
-		Gtk.Box mainVbox = GtkExtensions.Box (
-			spacedVertical,
-			[
-				hboxPercent,
-				absoluteRadio,
-				grid,
-			]);
+		grid.Attach (byLabel, 0, 0, 1, 1);
+		grid.Attach (percentageRadio, 1, 0, 1, 1);
+		grid.Attach (absoluteRadio, 2, 0, 1, 1);
+		grid.Attach (Gtk.Image.NewFromIconName (Resources.Icons.ImageResizeWidth), 0, 1, 1, 1);
+		grid.Attach (horizontalLabel, 1, 1, 1, 1);
+		grid.Attach (horizontalSpinner, 2, 1, 1, 1);
+		grid.Attach (horizontalUnits, 3, 1, 1, 1);
+		grid.Attach (resetButton, 4, 1, 1, 2);
+		grid.Attach (Gtk.Image.NewFromIconName (Resources.Icons.ImageResizeHeight), 0, 2, 1, 1);
+		grid.Attach (verticalLabel, 1, 2, 1, 1);
+		grid.Attach (verticalSpinner, 2, 2, 1, 1);
+		grid.Attach (verticalUnits, 3, 2, 1, 1);
+		grid.Attach (aspectCheckbox, 0, 3, 4, 1);
+		grid.Attach (resamplingLabel, 0, 4, 1, 1);
+		grid.Attach (bicubicRadio, 1, 4, 1, 1);
+		grid.Attach (nearestRadio, 2, 4, 2, 1);
 
 		// --- Initialization (Gtk.Window)
 
@@ -156,8 +127,8 @@ public sealed partial class ResizeImageDialog
 
 		IconName = Resources.Icons.ImageResize;
 
-		DefaultWidth = 300;
-		DefaultHeight = 200;
+		DefaultWidth = 380;
+		DefaultHeight = 240;
 
 		// --- Initialization (Gtk.Dialog)
 
@@ -169,17 +140,18 @@ public sealed partial class ResizeImageDialog
 
 		Gtk.Box contentArea = this.GetContentAreaBox ();
 		contentArea.SetAllMargins (12);
-		contentArea.Append (mainVbox);
+		contentArea.Append (grid);
 
 		// --- References to keep
 
-		percentage_spinner = percentageSpinner;
-		width_spinner = widthSpinner;
-		height_spinner = heightSpinner;
+		horizontal_spinner = horizontalSpinner;
+		vertical_spinner = verticalSpinner;
+		horizontal_units = horizontalUnits;
+		vertical_units = verticalUnits;
 		aspect_checkbox = aspectCheckbox;
 		absolute_radio = absoluteRadio;
 		percentage_radio = percentageRadio;
-		resampling_combobox = resamplingCombobox;
+		resampling_radios = [bicubicRadio, nearestRadio];
 	}
 
 	private void Configure (IChromeService chrome, IWorkspaceService workspace, ISettingsService settings)
@@ -188,22 +160,23 @@ public sealed partial class ResizeImageDialog
 		this.workspace = workspace;
 		this.settings = settings;
 
-		width_spinner.Value = settings.GetSetting (SettingNames.RESIZE_IMAGE_WIDTH, workspace.ImageSize.Width);
-		height_spinner.Value = settings.GetSetting (SettingNames.RESIZE_IMAGE_HEIGHT, workspace.ImageSize.Height);
-		percentage_spinner.Value = settings.GetSetting (SettingNames.RESIZE_IMAGE_PERCENTAGE, 100);
+		horizontal_spinner.Value = settings.GetSetting (SettingNames.RESIZE_IMAGE_WIDTH, workspace.ImageSize.Width);
+		vertical_spinner.Value = settings.GetSetting (SettingNames.RESIZE_IMAGE_HEIGHT, workspace.ImageSize.Height);
 		aspect_checkbox.Active = settings.GetSetting (SettingNames.RESIZE_IMAGE_MAINTAIN_ASPECT, true);
-		resampling_combobox.Active = Math.Clamp (
+		resampling_radios[Math.Clamp (
 			settings.GetSetting (SettingNames.RESIZE_IMAGE_RESAMPLING, 0),
 			0,
-			resampling_modes.Length - 1);
+			resampling_modes.Length - 1)].Active = true;
 
-		// Final initialization
+		// Final initialization: selecting the unit converts the values above.
 		if (settings.GetSetting (SettingNames.RESIZE_IMAGE_USE_PERCENTAGE, true))
 			percentage_radio.Active = true;
 		else
 			absolute_radio.Active = true;
 
-		percentage_spinner.GrabFocus ();
+		UpdateUnits ();
+
+		horizontal_spinner.GrabFocus ();
 	}
 
 	internal static ResizeImageDialog New (IChromeService chrome, IWorkspaceService workspace, ISettingsService settings)
@@ -219,26 +192,19 @@ public sealed partial class ResizeImageDialog
 			return;
 
 		// Save settings for next time
+		Size newSize = GetResizeImageOptions ().NewSize;
 		settings.PutSetting (SettingNames.RESIZE_IMAGE_MAINTAIN_ASPECT, aspect_checkbox.Active);
 		settings.PutSetting (SettingNames.RESIZE_IMAGE_USE_PERCENTAGE, percentage_radio.Active);
-		settings.PutSetting (SettingNames.RESIZE_IMAGE_PERCENTAGE, percentage_spinner.GetValueAsInt ());
-		settings.PutSetting (SettingNames.RESIZE_IMAGE_WIDTH, width_spinner.GetValueAsInt ());
-		settings.PutSetting (SettingNames.RESIZE_IMAGE_HEIGHT, height_spinner.GetValueAsInt ());
-		settings.PutSetting (SettingNames.RESIZE_IMAGE_RESAMPLING, resampling_combobox.Active);
+		settings.PutSetting (SettingNames.RESIZE_IMAGE_PERCENTAGE, use_percentage ? horizontal_spinner.GetValueAsInt () : 100);
+		settings.PutSetting (SettingNames.RESIZE_IMAGE_WIDTH, newSize.Width);
+		settings.PutSetting (SettingNames.RESIZE_IMAGE_HEIGHT, newSize.Height);
+		settings.PutSetting (SettingNames.RESIZE_IMAGE_RESAMPLING, GetResamplingIndex ());
 	}
 
-	private static Gtk.ComboBoxText CreateResamplingCombobox ()
+	private int GetResamplingIndex ()
 	{
-		Gtk.ComboBoxText result = Gtk.ComboBoxText.New ();
-		result.Hexpand = true;
-		result.Halign = Gtk.Align.Fill;
-
-		foreach (ResamplingMode mode in resampling_modes)
-			result.AppendText (mode.GetLabel ());
-
-		result.Active = 0;
-
-		return result;
+		int index = Array.FindIndex (resampling_radios, radio => radio.Active);
+		return index < 0 ? 0 : index;
 	}
 
 	// The modes offered in the dialog, in display order. Bilinear is kept in
@@ -250,15 +216,69 @@ public sealed partial class ResizeImageDialog
 
 	public ResizeImageOptions GetResizeImageOptions ()
 	{
-		Size newSize = new (
-			Width: width_spinner.GetValueAsInt (),
-			Height: height_spinner.GetValueAsInt ());
+		Size newSize = use_percentage
+			? new (
+				Width: PercentageToPixels (workspace.ImageSize.Width, horizontal_spinner.GetValueAsInt ()),
+				Height: PercentageToPixels (workspace.ImageSize.Height, vertical_spinner.GetValueAsInt ()))
+			: new (
+				Width: horizontal_spinner.GetValueAsInt (),
+				Height: vertical_spinner.GetValueAsInt ());
 
-		ResamplingMode resamplingMode = resampling_modes[Math.Clamp (resampling_combobox.Active, 0, resampling_modes.Length - 1)];
+		ResamplingMode resamplingMode = resampling_modes[GetResamplingIndex ()];
 		return new (newSize, resamplingMode);
 	}
 
-	private void heightSpinner_ValueChanged (object? sender, EventArgs e)
+	private static int PercentageToPixels (int imageSize, int percentage)
+	{
+		return Math.Max (1, (int) Math.Round (imageSize * (percentage / 100d)));
+	}
+
+	private static int PixelsToPercentage (int imageSize, int pixels)
+	{
+		return Math.Max (1, (int) Math.Round (pixels * 100d / imageSize));
+	}
+
+	private static Gtk.Label CreateUnitsLabel ()
+	{
+		Gtk.Label label = Gtk.Label.New ("%");
+		label.AddCssClass (AdwaitaStyles.DimLabel);
+		label.Halign = Gtk.Align.Start;
+		label.WidthChars = 7;
+		return label;
+	}
+
+	private void UpdateUnits ()
+	{
+		string units = use_percentage ? "%" : Translations.GetString ("pixels");
+
+		horizontal_units.SetText (units);
+		vertical_units.SetText (units);
+	}
+
+	private void OnUnitsChanged (object? sender, EventArgs args)
+	{
+		bool newUsePercentage = percentage_radio.Active;
+
+		if (newUsePercentage == use_percentage)
+			return;
+
+		use_percentage = newUsePercentage;
+
+		// Convert the values currently shown, so the same size stays selected.
+		value_changing = true;
+		if (use_percentage) {
+			horizontal_spinner.Value = PixelsToPercentage (workspace.ImageSize.Width, horizontal_spinner.GetValueAsInt ());
+			vertical_spinner.Value = PixelsToPercentage (workspace.ImageSize.Height, vertical_spinner.GetValueAsInt ());
+		} else {
+			horizontal_spinner.Value = PercentageToPixels (workspace.ImageSize.Width, horizontal_spinner.GetValueAsInt ());
+			vertical_spinner.Value = PercentageToPixels (workspace.ImageSize.Height, vertical_spinner.GetValueAsInt ());
+		}
+		value_changing = false;
+
+		UpdateUnits ();
+	}
+
+	private void verticalSpinner_ValueChanged (object? sender, EventArgs e)
 	{
 		if (value_changing)
 			return;
@@ -267,11 +287,15 @@ public sealed partial class ResizeImageDialog
 			return;
 
 		value_changing = true;
-		width_spinner.Value = (int) (height_spinner.Value * workspace.ImageSize.Width / workspace.ImageSize.Height);
+		// The image keeps its aspect ratio when both axes are scaled by the
+		// same percentage, so the percentages are simply kept in sync.
+		horizontal_spinner.Value = use_percentage
+			? vertical_spinner.Value
+			: (int) (vertical_spinner.Value * workspace.ImageSize.Width / workspace.ImageSize.Height);
 		value_changing = false;
 	}
 
-	private void widthSpinner_ValueChanged (object? sender, EventArgs e)
+	private void horizontalSpinner_ValueChanged (object? sender, EventArgs e)
 	{
 		if (value_changing)
 			return;
@@ -280,22 +304,17 @@ public sealed partial class ResizeImageDialog
 			return;
 
 		value_changing = true;
-		height_spinner.Value = (int) (width_spinner.Value * workspace.ImageSize.Height / workspace.ImageSize.Width);
+		vertical_spinner.Value = use_percentage
+			? horizontal_spinner.Value
+			: (int) (horizontal_spinner.Value * workspace.ImageSize.Height / workspace.ImageSize.Width);
 		value_changing = false;
-	}
-
-	private void percentageSpinner_ValueChanged (object? sender, EventArgs e)
-	{
-		float proportion = percentage_spinner.GetValueAsInt () / 100f;
-		width_spinner.Value = (int) (workspace.ImageSize.Width * proportion);
-		height_spinner.Value = (int) (workspace.ImageSize.Height * proportion);
 	}
 
 	void OnResetButtonClicked (Gtk.Button button, EventArgs eventArgs)
 	{
 		value_changing = true;
-		width_spinner.Value = workspace.ImageSize.Width;
-		height_spinner.Value = workspace.ImageSize.Height;
+		horizontal_spinner.Value = use_percentage ? 100 : workspace.ImageSize.Width;
+		vertical_spinner.Value = use_percentage ? 100 : workspace.ImageSize.Height;
 		value_changing = false;
 	}
 }

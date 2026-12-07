@@ -184,6 +184,8 @@ public static class Icons
 	public const string ImageCrop = "ui-crop-to-selection-symbolic";
 	public const string ImageResize = "image-resize-symbolic";
 	public const string ImageResizeCanvas = "image-resize-canvas-symbolic";
+	public const string ImageResizeHeight = "image-resize-height-symbolic";
+	public const string ImageResizeWidth = "image-resize-width-symbolic";
 	public const string ImageFlipHorizontal = "image-flip-horizontal-symbolic";
 	public const string ImageFlipVertical = "image-flip-vertical-symbolic";
 	public const string ImageRotate90CW = "image-rotate-90cw-symbolic";
