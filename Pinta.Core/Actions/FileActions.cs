@@ -59,7 +59,7 @@ public sealed class FileActions
 			Translations.GetString ("New..."),
 			null,
 			Resources.StandardIcons.DocumentNew,
-			shortcuts: ["<Primary>N", "<Primary>T"]
+			shortcuts: ["<Primary>T"]
 		) { ShortLabel = Translations.GetString ("New") };
 
 		NewScreenshot = new Command (

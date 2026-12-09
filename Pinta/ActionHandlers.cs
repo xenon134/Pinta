@@ -141,6 +141,7 @@ public sealed class ActionHandlers
 		PintaCore.Actions.Edit.RotateSelectionCW.Sensitive = enable;
 		PintaCore.Actions.Edit.RotateSelectionCCW.Sensitive = enable;
 		PintaCore.Actions.Edit.RotateSelection180.Sensitive = enable;
+		PintaCore.Actions.Edit.CopySelectionToNewImage.Sensitive = enable;
 		PintaCore.Actions.Edit.SelectAll.Sensitive = enable;
 		PintaCore.Actions.Edit.Deselect.Sensitive = enable;
 

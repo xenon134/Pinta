@@ -41,6 +41,7 @@ public sealed class EditActions
 	public Command Paste { get; }
 	public Command PasteIntoNewLayer { get; }
 	public Command PasteIntoNewImage { get; }
+	public Command CopySelectionToNewImage { get; }
 	public Command EraseSelection { get; }
 	public Command FillSelection { get; }
 	public Command InvertSelection { get; }
@@ -129,6 +130,13 @@ public sealed class EditActions
 			null,
 			Resources.StandardIcons.EditPaste,
 			shortcuts: ["<Shift>V", "<Primary><Alt>V"]);
+
+		CopySelectionToNewImage = new Command (
+			"copyselectiontonewimage",
+			Translations.GetString ("Copy Selection to New Image"),
+			null,
+			Resources.StandardIcons.EditPaste,
+			shortcuts: ["<Primary><Shift>N"]);
 
 		EraseSelection = new Command (
 			"eraseselection",
@@ -251,6 +259,7 @@ public sealed class EditActions
 		paste_section.AppendItem (Paste.CreateMenuItem ());
 		paste_section.AppendItem (PasteIntoNewLayer.CreateMenuItem ());
 		paste_section.AppendItem (PasteIntoNewImage.CreateMenuItem ());
+		paste_section.AppendItem (CopySelectionToNewImage.CreateMenuItem ());
 
 		Gio.Menu sel_section = Gio.Menu.New ();
 		sel_section.AppendItem (SelectAll.CreateMenuItem ());
@@ -295,6 +304,7 @@ public sealed class EditActions
 			Paste,
 			PasteIntoNewLayer,
 			PasteIntoNewImage,
+			CopySelectionToNewImage,
 
 			SelectAll,
 			Deselect,
@@ -328,6 +338,7 @@ public sealed class EditActions
 		SelectAll.Activated += HandlePintaCoreActionsEditSelectAllActivated;
 		FillSelection.Activated += HandlePintaCoreActionsEditFillSelectionActivated;
 		Copy.Activated += HandlerPintaCoreActionsEditCopyActivated;
+		CopySelectionToNewImage.Activated += HandlerCopySelectionToNewImageActivated;
 		CopyMerged.Activated += HandlerPintaCoreActionsEditCopyMergedActivated;
 		Undo.Activated += HandlerPintaCoreActionsEditUndoActivated;
 		Redo.Activated += HandlerPintaCoreActionsEditRedoActivated;
@@ -361,6 +372,7 @@ public sealed class EditActions
 			RotateSelectionCW.Sensitive = visible;
 			RotateSelectionCCW.Sensitive = visible;
 			RotateSelection180.Sensitive = visible;
+			CopySelectionToNewImage.Sensitive = visible;
 		};
 	}
 
@@ -469,6 +481,21 @@ public sealed class EditActions
 		CopyLayersToClipboard (doc, doc.Layers.CurrentUserLayer.GetLayersToPaint (), cb);
 	}
 
+	private void HandlerCopySelectionToNewImageActivated (object sender, EventArgs e)
+	{
+		Document doc = workspace.ActiveDocument;
+
+		if (!doc.Selection.Visible)
+			return;
+
+		tools.Commit ();
+
+		using ImageSurface? image = CreateSelectionImage (doc, doc.Layers.CurrentUserLayer.GetLayersToPaint ());
+
+		if (image is not null)
+			workspace.NewDocumentFromImage (image);
+	}
+
 	private void HandlerPintaCoreActionsEditCopyMergedActivated (object sender, EventArgs e)
 	{
 		tools.Commit ();
@@ -480,11 +507,27 @@ public sealed class EditActions
 
 	private static void CopyLayersToClipboard (Document doc, IEnumerable<Layer> layers, Gdk.Clipboard clipboard)
 	{
-		RectangleI rect = doc.GetSelectedBounds (true);
-		if (rect.IsEmpty)
+		using ImageSurface? dest = CreateSelectionImage (doc, layers);
+
+		if (dest is null)
 			return;
 
-		using ImageSurface dest = CairoExtensions.CreateImageSurface (Format.Argb32, rect.Width, rect.Height);
+		RectangleI rect = doc.GetSelectedBounds (true);
+		CopyImageToClipboard (clipboard, dest, new PointI (rect.X, rect.Y), doc.Selection);
+	}
+
+	/// <summary>
+	/// Renders the selected region of the given layers to a new surface
+	/// sized to the selection bounds, or null if nothing is selected.
+	/// The caller owns the surface.
+	/// </summary>
+	private static ImageSurface? CreateSelectionImage (Document doc, IEnumerable<Layer> layers)
+	{
+		RectangleI rect = doc.GetSelectedBounds (true);
+		if (rect.IsEmpty)
+			return null;
+
+		ImageSurface dest = CairoExtensions.CreateImageSurface (Format.Argb32, rect.Width, rect.Height);
 		using Context g = new (dest);
 
 		// Move the selected region to the upper left of the target surface, and clip to the original selection.
@@ -495,7 +538,7 @@ public sealed class EditActions
 			layer.Draw (g);
 		}
 
-		CopyImageToClipboard (clipboard, dest, new PointI (rect.X, rect.Y), doc.Selection);
+		return dest;
 	}
 
 	/// <summary>

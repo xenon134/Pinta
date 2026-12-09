@@ -61,7 +61,7 @@ public sealed class LayerActions
 			Translations.GetString ("Add New Layer"),
 			null,
 			Resources.Icons.LayerNew,
-			shortcuts: ["<Primary><Shift>N"]);
+			shortcuts: ["<Primary>N"]);
 
 		DeleteLayer = new Command (
 			"deletelayer",
