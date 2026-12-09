@@ -35,10 +35,13 @@ public sealed class MovePixelsHistoryItem : BaseHistoryItem
 	//   and then moves it to the new spot
 	// - Subsequent moves only move the selection
 	//   around the temporary layer
+	// Selection resize reuses this with lift=false, swapping the surface too.
 	private readonly Document doc;
 	private DocumentSelection? old_selection;
+	private DocumentSelection? old_previous_selection;
 	private Matrix old_transform = CairoExtensions.CreateIdentityMatrix ();
 	private ImageSurface? old_surface;
+	private ImageSurface? old_selection_surface;
 	private int layer_index;
 	private bool lifted;            // Whether this item has lift
 	private bool is_lifted;         // Track state of undo/redo lift
@@ -66,9 +69,17 @@ public sealed class MovePixelsHistoryItem : BaseHistoryItem
 		doc.Selection = old_selection!; // NRT - Set in TakeSnapshot
 		old_selection = swap_selection;
 
+		DocumentSelection swap_previous_selection = doc.PreviousSelection;
+		doc.PreviousSelection = old_previous_selection!; // NRT - Set in TakeSnapshot
+		old_previous_selection = swap_previous_selection;
+
 		Matrix swap_transform = doc.Layers.SelectionLayer.Transform;
 		doc.Layers.SelectionLayer.Transform = old_transform;
 		old_transform = swap_transform;
+
+		ImageSurface swap_selection_surface = doc.Layers.SelectionLayer.Surface;
+		doc.Layers.SelectionLayer.Surface = old_selection_surface!; // NRT - Set in TakeSnapshot
+		old_selection_surface = swap_selection_surface;
 
 		if (lifted) {
 			// Grab the original surface
@@ -100,6 +111,8 @@ public sealed class MovePixelsHistoryItem : BaseHistoryItem
 		}
 
 		old_selection = doc.Selection.Clone ();
+		old_previous_selection = doc.PreviousSelection.Clone ();
 		old_transform = doc.Layers.SelectionLayer.Transform.Clone ();
+		old_selection_surface = doc.Layers.SelectionLayer.Surface;
 	}
 }

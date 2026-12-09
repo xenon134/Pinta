@@ -364,8 +364,8 @@ internal sealed partial class PintaCanvas
 
 			Cairo.ImageSurface? preview_surface = null;
 
-			// While resizing a selection, render the current layer with the
-			// pixels scaled to match the drag; this preview uses fast Bilinear
+			// While resizing a selection, render the selection's pixels
+			// scaled to match the drag; this preview uses fast Bilinear
 			// sampling, and the release re-render uses Bicubic.
 			List<Layer> layers = selection_resize_handles.IsDragging
 				? BuildSelectionResizePreviewLayers (out preview_surface)
@@ -454,41 +454,25 @@ internal sealed partial class PintaCanvas
 
 	private List<Layer> BuildSelectionResizePreviewLayers (out Cairo.ImageSurface preview_surface)
 	{
-		Layer current = document.Layers.CurrentUserLayer;
 		List<Layer> layers = document.Layers.GetLayersToPaint ().ToList ();
 
-		Document.SelectionResizeGeometry geometry = CreateSelectionResizeGeometry ();
-		preview_surface = current.Surface.Clone ();
+		bool floating = document.Layers.ShowSelectionLayer;
+		Layer source = floating ? document.Layers.SelectionLayer : document.Layers.CurrentUserLayer;
 
-		// The selected pixels may currently be floating in the SelectionLayer
-		// rather than in the current user layer; render them first.
-		if (document.Layers.ShowSelectionLayer) {
-			using Cairo.Context g = new (preview_surface);
-			g.FillRule = Cairo.FillRule.EvenOdd;
-			document.Selection.Clip (g);
-			document.Layers.SelectionLayer.DrawWithOperator (g, Cairo.Operator.Source, opacity: 1.0, transform: true);
-			layers.RemoveAll (layer => layer == document.Layers.SelectionLayer);
-		}
-
-		// Leave the real document untouched; render a scaled copy of the layer.
-		if (geometry.OldRect != geometry.NewRect) {
-			Document.ResizeSelectionPixels (
-				preview_surface,
-				document.Selection,
-				geometry,
-				ResamplingMode.Bilinear);
-		}
+		// The preview surface already has any floating transform baked in,
+		// so the preview layer must not apply it again.
+		preview_surface = document.CreateResizedSelectionSurface (CreateSelectionResizeGeometry (), ResamplingMode.Bilinear);
 
 		Layer preview_layer = new (preview_surface) {
-			BlendMode = current.BlendMode,
+			BlendMode = source.BlendMode,
 			Hidden = false,
-			Opacity = current.Opacity,
-			Transform = current.Transform.Clone (),
+			Opacity = source.Opacity,
+			Transform = floating ? CairoExtensions.CreateIdentityMatrix () : source.Transform.Clone (),
 		};
 
-		int current_index = layers.FindIndex (layer => layer == current);
-		if (current_index >= 0)
-			layers[current_index] = preview_layer;
+		int index = layers.FindIndex (layer => layer == source);
+		if (index >= 0)
+			layers[index] = preview_layer;
 		else
 			layers.Insert (0, preview_layer);
 

@@ -409,44 +409,86 @@ public sealed class Document
 			return;
 
 		// No-op if nothing would change.
-		SelectionResizeGeometry preview = CreateSelectionResizeGeometry (Selection, newBounds);
-		if (preview.OldRect == preview.NewRect)
-			return;
-
-		tools.Commit ();
-
-		// Some tools hold selected pixels in the temporary SelectionLayer;
-		// make sure they are rendered into the current user layer before
-		// reading from it. This is a no-op if the tool already committed.
-		if (Layers.ShowSelectionLayer)
-			FinishSelection ();
-
 		SelectionResizeGeometry geometry = CreateSelectionResizeGeometry (Selection, newBounds);
 		if (geometry.OldRect == geometry.NewRect)
 			return;
 
+		// Floating pixels must stay on the SelectionLayer: committing the
+		// current tool would merge them into the user layer. Otherwise,
+		// flush pending tool work into the current layer first.
+		if (!Layers.ShowSelectionLayer) {
+			tools.Commit ();
+
+			geometry = CreateSelectionResizeGeometry (Selection, newBounds);
+			if (geometry.OldRect == geometry.NewRect)
+				return;
+		}
+
 		const string icon = Resources.Icons.ImageResize;
 		string translated_text = Translations.GetString ("Resize Selection");
 
-		SelectionHistoryItem selection_history = new (workspace, icon, translated_text);
-		selection_history.TakeSnapshot ();
+		BaseHistoryItem history;
 
-		int layer_index = Layers.CurrentUserLayerIndex;
-		ImageSurface old_surface = Layers[layer_index].Surface.Clone ();
+		if (Layers.ShowSelectionLayer) {
+			// Resize the floating pixels in place, leaving the user
+			// layer underneath untouched.
+			MovePixelsHistoryItem floating_history = new (icon, translated_text, this);
+			floating_history.TakeSnapshot (lift: false);
 
-		ResizeSelectionPixels (Layers[layer_index].Surface, Selection, geometry, resamplingMode);
+			Layers.SelectionLayer.Surface = CreateResizedSelectionSurface (geometry, resamplingMode);
+			Layers.SelectionLayer.Transform.InitIdentity ();
+
+			history = floating_history;
+		} else {
+			SelectionHistoryItem selection_history = new (workspace, icon, translated_text);
+			selection_history.TakeSnapshot ();
+
+			int layer_index = Layers.CurrentUserLayerIndex;
+			ImageSurface old_surface = Layers[layer_index].Surface.Clone ();
+
+			ResizeSelectionPixels (Layers[layer_index].Surface, Selection, geometry, resamplingMode);
+
+			CompoundHistoryItem compound_history = new (icon, translated_text);
+			compound_history.Push (selection_history);
+			compound_history.Push (new SimpleHistoryItem (icon, translated_text, old_surface, layer_index));
+			history = compound_history;
+		}
 
 		DocumentSelection resized_selection = geometry.NewSelection;
 		resized_selection.Visible = true;
 		Selection = resized_selection;
 		PreviousSelection = PreviousSelection.Transform (geometry.Transform);
 
-		CompoundHistoryItem history = new (icon, translated_text);
-		history.Push (selection_history);
-		history.Push (new SimpleHistoryItem (icon, translated_text, old_surface, layer_index));
 		Workspace.History.PushNewItem (history);
 
 		Workspace.Invalidate ();
+	}
+
+	/// <summary>
+	/// Returns the selected pixels resized to the given geometry, on a
+	/// canvas-aligned surface. The document is not modified.
+	/// </summary>
+	public ImageSurface CreateResizedSelectionSurface (
+		SelectionResizeGeometry geometry,
+		ResamplingMode resamplingMode)
+	{
+		ImageSurface surface;
+
+		if (Layers.ShowSelectionLayer) {
+			surface = CairoExtensions.CreateImageSurface (Format.Argb32, ImageSize.Width, ImageSize.Height);
+
+			using (Context g = new (surface)) {
+				Selection.Clip (g);
+				Layers.SelectionLayer.DrawWithOperator (g, Operator.Source, opacity: 1.0, transform: true);
+			}
+		} else {
+			surface = Layers.CurrentUserLayer.Surface.Clone ();
+		}
+
+		if (geometry.OldRect != geometry.NewRect)
+			ResizeSelectionPixels (surface, Selection, geometry, resamplingMode);
+
+		return surface;
 	}
 
 	/// <summary>
@@ -506,7 +548,6 @@ public sealed class Document
 			g.Paint ();
 		}
 
-
 		using (Context g = new (layer_surface)) {
 			g.FillRule = FillRule.EvenOdd;
 
@@ -516,19 +557,18 @@ public sealed class Document
 			g.Fill ();
 		}
 
-		using (Context g = new (layer_surface)) {
-			g.FillRule = FillRule.EvenOdd;
-			g.Operator = Operator.Clear;
-			g.AppendPath (resized_selection.SelectionPath);
-			g.Fill ();
-		}
-
 		using ImageSurface resized = CairoExtensions.ResizeSurface (
 			source,
 			new Size (newRect.Width, newRect.Height),
 			resamplingMode);
 
+		// Replace the pixels inside the resized selection using Source, so
+		// transparent output pixels clear instead of blending underneath.
 		using (Context g = new (layer_surface)) {
+			g.FillRule = FillRule.EvenOdd;
+			g.AppendPath (resized_selection.SelectionPath);
+			g.Clip ();
+			g.Operator = Operator.Source;
 			g.SetSourceSurface (resized, newRect.X, newRect.Y);
 			g.Paint ();
 		}
