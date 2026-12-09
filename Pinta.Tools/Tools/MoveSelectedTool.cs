@@ -129,10 +129,15 @@ public sealed class MoveSelectedTool : BaseTransformTool
 		if (press is null)
 			return;
 
-		// The press never became a drag, so it was a click. A left click
-		// far from the selection deselects (same as Ctrl+D); clicks near
-		// or inside the selection do nothing.
-		if (press.MouseButton == MouseButton.Left
+		// The press never became a drag, so it was a click -- unless the
+		// pointer was dragged far while outside drag-start range, in
+		// which case it does nothing at all. A left click far from the
+		// selection deselects (same as Ctrl+D); clicks near or inside
+		// the selection do nothing.
+		bool was_click = e.WindowPoint.DistanceSquared (press.WindowPoint) <= ClickMovement * ClickMovement;
+
+		if (was_click
+			&& press.MouseButton == MouseButton.Left
 			&& mouse_press_distance > DeselectDistance
 			&& document.Selection.Visible)
 			PintaCore.Actions.Edit.Deselect.Activate ();
