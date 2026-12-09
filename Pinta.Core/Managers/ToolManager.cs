@@ -80,6 +80,11 @@ public interface IToolService
 	/// Sets the current tool to the next tool with the specified shortcut.
 	/// </summary>
 	bool SetCurrentTool (Gdk.Key shortcut);
+
+	/// <summary>
+	/// Occurs when the current tool changes.
+	/// </summary>
+	event EventHandler<ToolEventArgs>? ToolActivated;
 }
 
 public sealed class ToolManager : IEnumerable<BaseTool>, IToolService

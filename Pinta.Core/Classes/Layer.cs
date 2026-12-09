@@ -222,24 +222,7 @@ public class Layer : ObservableObject
 
 	public virtual void Resize (Size newSize, ResamplingMode resamplingMode)
 	{
-		if (resamplingMode == ResamplingMode.Bicubic) {
-			Surface = CairoExtensions.ResizeBicubic (Surface, newSize);
-			return;
-		}
-
-		ImageSurface dest = CairoExtensions.CreateImageSurface (
-			Format.Argb32,
-			newSize.Width,
-			newSize.Height);
-
-		using Context g = new (dest);
-
-		g.Scale (newSize.Width / (double) Surface.Width, newSize.Height / (double) Surface.Height);
-		g.SetSourceSurface (Surface, resamplingMode);
-
-		g.Paint ();
-
-		Surface = dest;
+		Surface = CairoExtensions.ResizeSurface (Surface, newSize, resamplingMode);
 	}
 
 	public virtual void ResizeCanvas (Size newSize, Anchor anchor)

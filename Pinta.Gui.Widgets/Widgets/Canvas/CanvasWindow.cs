@@ -110,11 +110,13 @@ public sealed partial class CanvasWindow
 		// A cancelled drag must not leave the size label on screen or keep the
 		// canvas in its preview state.
 		dragController.OnCancel += (_, _) => {
-			if (!canvas.IsCanvasResizing)
-				return;
-
-			resizeOverlay.HideLabel ();
-			canvas.CancelCanvasResize ();
+			if (canvas.IsCanvasResizing) {
+				resizeOverlay.HideLabel ();
+				canvas.CancelCanvasResize ();
+			} else if (canvas.IsSelectionResizing) {
+				resizeOverlay.HideLabel ();
+				canvas.CancelSelectionResize ();
+			}
 		};
 
 		Ruler horizontalRuler = Ruler.New (Gtk.Orientation.Horizontal);
@@ -420,6 +422,15 @@ public sealed partial class CanvasWindow
 			return;
 		}
 
+		// Selection handles take precedence over the tool, but are not shown
+		// while the tool itself displays handles.
+		ResizeHandle selectionHandle = canvas.HitTestSelectionResizeHandle (viewPoint);
+		if (selectionHandle != ResizeHandle.None) {
+			canvas.BeginSelectionResize (selectionHandle, viewPoint);
+			UpdateResizeLabel (rootPoint);
+			return;
+		}
+
 		ToolMouseEventArgs tool_args = new () {
 			State = gesture.GetCurrentEventState (),
 			MouseButton = gesture.GetCurrentMouseButton (),
@@ -442,6 +453,12 @@ public sealed partial class CanvasWindow
 
 		if (canvas.IsCanvasResizing) {
 			canvas.UpdateCanvasResize (viewPoint);
+			UpdateResizeLabel (rootPoint);
+			return;
+		}
+
+		if (canvas.IsSelectionResizing) {
+			canvas.UpdateSelectionResize (viewPoint);
 			UpdateResizeLabel (rootPoint);
 			return;
 		}
@@ -474,6 +491,12 @@ public sealed partial class CanvasWindow
 		if (canvas.IsCanvasResizing) {
 			resize_overlay.HideLabel ();
 			canvas.CommitCanvasResize ();
+			return;
+		}
+
+		if (canvas.IsSelectionResizing) {
+			resize_overlay.HideLabel ();
+			canvas.CommitSelectionResize ();
 			return;
 		}
 
@@ -542,7 +565,12 @@ public sealed partial class CanvasWindow
 	private void UpdateResizeLabel (PointD rootPoint)
 	{
 		this.TranslateCoordinates (resize_overlay, rootPoint, out PointD overlayPoint);
-		resize_overlay.ShowLabel (canvas.ResizePreviewSize, overlayPoint);
+
+		Size previewSize = canvas.IsSelectionResizing
+			? canvas.SelectionResizePreviewSize
+			: canvas.ResizePreviewSize;
+
+		resize_overlay.ShowLabel (previewSize, overlayPoint);
 	}
 
 	/// <summary>

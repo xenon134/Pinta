@@ -265,6 +265,18 @@ internal sealed class MainWindow
 			&& ToggleSelectionAndMove ())
 			return true;
 
+		// Ctrl+R resizes the selection when one is active, otherwise it falls
+		// through to the Resize Image shortcut.
+		if (args.State.IsControlPressed ()
+			&& !args.State.IsShiftPressed ()
+			&& !args.State.IsAltPressed ()
+			&& args.GetKey ().ToUpper ().Value == Gdk.Constants.KEY_R
+			&& PintaCore.Workspace.HasOpenDocuments
+			&& PintaCore.Workspace.ActiveDocument.Selection.Visible) {
+			PintaCore.Actions.Edit.ResizeSelection.Activate ();
+			return true;
+		}
+
 		// If the canvas/tool didn't consume it, see if its a toolbox shortcut
 		if (!args.State.HasModifierKey () && PintaCore.Tools.SetCurrentTool (args.GetKey ()))
 			return true;

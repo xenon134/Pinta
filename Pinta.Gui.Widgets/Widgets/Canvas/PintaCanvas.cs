@@ -54,6 +54,7 @@ internal sealed partial class PintaCanvas
 	private float selection_animation_dash_offset;
 
 	private readonly CanvasResizeHandles resize_handles = new ();
+	private readonly SelectionResizeHandles selection_resize_handles = new ();
 
 	[MemberNotNull (nameof (cr))]
 	partial void Initialize ()
@@ -90,6 +91,7 @@ internal sealed partial class PintaCanvas
 		document.Workspace.ViewSizeChanged += OnViewSizeChanged;
 		document.Workspace.CanvasInvalidated += OnCanvasInvalidated;
 		document.SelectionChanged += (_, _) => QueueSelectionUpdate ();
+		tools.ToolActivated += (_, _) => QueueUpdate ();
 		settings.SettingChanged += OnSettingChanged;
 
 		UpdateSelectionAnimation ();
@@ -140,6 +142,62 @@ internal sealed partial class PintaCanvas
 		QueueUpdate ();
 	}
 
+	// --- Selection resize handles ---------------------------------------------
+	//
+	// These sit on the selection bounds and resize both the selection and the
+	// pixels inside it. They are hidden while the current tool shows its own
+	// handles (e.g. the selection tools' mask handles).
+
+	internal bool IsSelectionResizing => selection_resize_handles.IsDragging;
+
+	internal Size SelectionResizePreviewSize {
+		get {
+			RectangleD bounds = selection_resize_handles.PreviewBounds;
+			return new Size (
+				(int) Math.Round (bounds.Width),
+				(int) Math.Round (bounds.Height));
+		}
+	}
+
+	internal bool CanResizeSelection
+		=> document.Selection.Visible
+		   && document.Selection.SelectionPolygons.Count > 0
+		   && (tools.CurrentTool is null || !tools.CurrentTool.Handles.Any (h => h.Active));
+
+	internal ResizeHandle HitTestSelectionResizeHandle (PointD view_point)
+		=> CanResizeSelection
+			? SelectionResizeHandles.HitTest (document.Selection.GetBounds (), document.Workspace.Scale, view_point)
+			: ResizeHandle.None;
+
+	internal void BeginSelectionResize (ResizeHandle handle, PointD view_point)
+	{
+		selection_resize_handles.Begin (handle, view_point, document.Selection.GetBounds ());
+		QueueUpdate ();
+	}
+
+	internal void UpdateSelectionResize (PointD view_point)
+	{
+		if (selection_resize_handles.Update (view_point, document.Workspace.Scale))
+			QueueUpdate ();
+	}
+
+	internal void CommitSelectionResize ()
+	{
+		RectangleD new_bounds = selection_resize_handles.PreviewBounds;
+
+		selection_resize_handles.Cancel ();
+
+		document.ResizeSelection (new_bounds, ResamplingMode.Bicubic);
+
+		QueueUpdate ();
+	}
+
+	internal void CancelSelectionResize ()
+	{
+		selection_resize_handles.Cancel ();
+		QueueUpdate ();
+	}
+
 	/// <summary>
 	/// Show a resize cursor when hovering a handle, and restore the default
 	/// cursor otherwise.
@@ -149,6 +207,9 @@ internal sealed partial class PintaCanvas
 		ResizeHandle handle = dragging
 			? ResizeHandle.None
 			: CanvasResizeHandles.HitTest (document.Workspace.ViewSize, view_point);
+
+		if (handle == ResizeHandle.None)
+			handle = HitTestSelectionResizeHandle (view_point);
 
 		string? cursor_name = CanvasResizeHandles.GetCursorName (handle);
 
@@ -241,6 +302,10 @@ internal sealed partial class PintaCanvas
 		DrawSelection (snapshot, canvasViewBounds);
 		DrawHandles (snapshot, canvasViewBounds);
 		resize_handles.Draw (snapshot, viewSize, document.Workspace.Scale);
+
+		if (CanResizeSelection || selection_resize_handles.IsDragging)
+			selection_resize_handles.Draw (snapshot, document.Selection.GetBounds (), document.Workspace.Scale);
+
 		DrawCanvasGrid (snapshot, canvasViewBounds);
 		DrawCanvasAxonometricGrid (snapshot, canvasViewBounds);
 
@@ -277,8 +342,10 @@ internal sealed partial class PintaCanvas
 
 	private void DrawCanvasTexture (Gtk.Snapshot snapshot, RectangleI? modifiedArea, Graphene.Rect canvasViewBounds)
 	{
+		bool reRender = modifiedArea.HasValue || selection_resize_handles.IsDragging;
+
 		// Update the texture if the canvas contents have changed.
-		if (modifiedArea.HasValue) {
+		if (reRender) {
 			// Compute the flattened image for the modified region.
 			if (canvas_surface is null ||
 			    canvas_surface.Width != document.ImageSize.Width ||
@@ -295,11 +362,25 @@ internal sealed partial class PintaCanvas
 			// TODO - in the future we could experiment with creating a separate texture per layer and using gtk_snapshot_push_blend() to blend on the GPU
 			cr.Initialize (document.ImageSize, document.ImageSize);
 
-			List<Layer> layers = document.Layers.GetLayersToPaint ().ToList ();
-			cr.Render (layers, canvas_surface, offset: PointI.Zero, clipRect: modifiedArea);
+			Cairo.ImageSurface? preview_surface = null;
+
+			// While resizing a selection, render the current layer with the
+			// pixels scaled to match the drag; this preview uses fast Bilinear
+			// sampling, and the release re-render uses Bicubic.
+			List<Layer> layers = selection_resize_handles.IsDragging
+				? BuildSelectionResizePreviewLayers (out preview_surface)
+				: document.Layers.GetLayersToPaint ().ToList ();
+
+			cr.Render (
+				layers,
+				canvas_surface,
+				offset: PointI.Zero,
+				clipRect: selection_resize_handles.IsDragging ? null : modifiedArea);
+
+			preview_surface?.Dispose ();
 
 			Gdk.Texture? updateTexture = canvas_texture;
-			Cairo.Region? updateRegion = (updateTexture is not null)
+			Cairo.Region? updateRegion = (updateTexture is not null && !selection_resize_handles.IsDragging && modifiedArea.HasValue)
 				? CairoExtensions.CreateRegion (modifiedArea.Value)
 				: null;
 			canvas_texture = canvas_surface.ToTexture (updateTexture, updateRegion);
@@ -322,12 +403,10 @@ internal sealed partial class PintaCanvas
 
 		bool fillSelection = tools.CurrentTool?.IsSelectionTool ?? false;
 
-		// Update the selection path.
-		if (selection_path is null) {
-			Gsk.PathBuilder pathBuilder = Gsk.PathBuilder.New ();
-			pathBuilder.AddCairoPath (document.Selection.SelectionPath);
-			selection_path = pathBuilder.ToPath ();
-		}
+		bool selection_resizing = selection_resize_handles.IsDragging;
+		Gsk.Path path = selection_resizing
+			? BuildSelectionPath (CreateSelectionResizeGeometry ().NewSelection)
+			: GetSelectionPath ();
 
 		snapshot.Save ();
 		snapshot.PushClip (canvasViewBounds);
@@ -339,24 +418,85 @@ internal sealed partial class PintaCanvas
 
 		if (fillSelection) {
 			Gdk.RGBA fillColor = new () { Red = 0.7f, Green = 0.8f, Blue = 0.9f, Alpha = 0.2f };
-			snapshot.AppendFill (selection_path, Gsk.FillRule.EvenOdd, fillColor);
+			snapshot.AppendFill (path, Gsk.FillRule.EvenOdd, fillColor);
 		}
 
 		// Draw a white line first so it shows up on dark backgrounds
 		Gsk.Stroke stroke = Gsk.Stroke.New (lineWidth: 1.0f / scale);
 		Gdk.RGBA white = new () { Red = 1, Green = 1, Blue = 1, Alpha = 1 };
-		snapshot.AppendStroke (selection_path, stroke, white);
+		snapshot.AppendStroke (path, stroke, white);
 
 		// Draw a black dashed line over the white line
 		float dashOffset = selection_animation_dash_offset / scale;
 		stroke.SetDash ([2.0f / scale, 4.0f / scale]);
 		stroke.SetDashOffset (dashOffset);
 		Gdk.RGBA black = new () { Red = 0, Green = 0, Blue = 0, Alpha = 1 };
-		snapshot.AppendStroke (selection_path, stroke, black);
+		snapshot.AppendStroke (path, stroke, black);
 
 		snapshot.Pop ();
 		snapshot.Restore ();
 	}
+
+	private Gsk.Path GetSelectionPath ()
+	{
+		if (selection_path is null)
+			selection_path = BuildSelectionPath (document.Selection);
+
+		return selection_path;
+	}
+
+	private static Gsk.Path BuildSelectionPath (DocumentSelection selection)
+	{
+		Gsk.PathBuilder pathBuilder = Gsk.PathBuilder.New ();
+		pathBuilder.AddCairoPath (selection.SelectionPath);
+		return pathBuilder.ToPath ();
+	}
+
+	private List<Layer> BuildSelectionResizePreviewLayers (out Cairo.ImageSurface preview_surface)
+	{
+		Layer current = document.Layers.CurrentUserLayer;
+		List<Layer> layers = document.Layers.GetLayersToPaint ().ToList ();
+
+		Document.SelectionResizeGeometry geometry = CreateSelectionResizeGeometry ();
+		preview_surface = current.Surface.Clone ();
+
+		// The selected pixels may currently be floating in the SelectionLayer
+		// rather than in the current user layer; render them first.
+		if (document.Layers.ShowSelectionLayer) {
+			using Cairo.Context g = new (preview_surface);
+			g.FillRule = Cairo.FillRule.EvenOdd;
+			document.Selection.Clip (g);
+			document.Layers.SelectionLayer.DrawWithOperator (g, Cairo.Operator.Source, opacity: 1.0, transform: true);
+			layers.RemoveAll (layer => layer == document.Layers.SelectionLayer);
+		}
+
+		// Leave the real document untouched; render a scaled copy of the layer.
+		if (geometry.OldRect != geometry.NewRect) {
+			Document.ResizeSelectionPixels (
+				preview_surface,
+				document.Selection,
+				geometry,
+				ResamplingMode.Bilinear);
+		}
+
+		Layer preview_layer = new (preview_surface) {
+			BlendMode = current.BlendMode,
+			Hidden = false,
+			Opacity = current.Opacity,
+			Transform = current.Transform.Clone (),
+		};
+
+		int current_index = layers.FindIndex (layer => layer == current);
+		if (current_index >= 0)
+			layers[current_index] = preview_layer;
+		else
+			layers.Insert (0, preview_layer);
+
+		return layers;
+	}
+
+	private Document.SelectionResizeGeometry CreateSelectionResizeGeometry ()
+		=> Document.CreateSelectionResizeGeometry (document.Selection, selection_resize_handles.PreviewBounds);
 
 	private void DrawHandles (Gtk.Snapshot snapshot, Graphene.Rect canvasViewBounds)
 	{

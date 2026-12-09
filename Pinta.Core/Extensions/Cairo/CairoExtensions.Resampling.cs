@@ -151,6 +151,25 @@ partial class CairoExtensions
 	}
 
 	/// <summary>
+	/// Resizes an image surface using the specified resampling mode.
+	/// </summary>
+	public static ImageSurface ResizeSurface (ImageSurface source, Size new_size, ResamplingMode resampling_mode)
+	{
+		if (resampling_mode == ResamplingMode.Bicubic)
+			return ResizeBicubic (source, new_size);
+
+		ImageSurface dest = CreateImageSurface (Format.Argb32, new_size.Width, new_size.Height);
+
+		using Context g = new (dest);
+
+		g.Scale (new_size.Width / (double) source.Width, new_size.Height / (double) source.Height);
+		g.SetSourceSurface (source, resampling_mode);
+		g.Paint ();
+
+		return dest;
+	}
+
+	/// <summary>
 	/// Builds a premultiplied colour, keeping the colour channels at or below
 	/// the alpha channel as required by Cairo's Argb32 format.
 	/// </summary>

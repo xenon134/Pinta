@@ -43,6 +43,13 @@ internal static class SettingNames
 	internal const string RESIZE_IMAGE_WIDTH = "resize-image-width";
 	internal const string RESIZE_IMAGE_HEIGHT = "resize-image-height";
 	internal const string RESIZE_IMAGE_RESAMPLING = "resize-image-resampling";
+
+	internal const string RESIZE_SELECTION_MAINTAIN_ASPECT = "resize-selection-maintain-aspect";
+	internal const string RESIZE_SELECTION_USE_PERCENTAGE = "resize-selection-use-percentage";
+	internal const string RESIZE_SELECTION_PERCENTAGE = "resize-selection-percentage";
+	internal const string RESIZE_SELECTION_WIDTH = "resize-selection-width";
+	internal const string RESIZE_SELECTION_HEIGHT = "resize-selection-height";
+	internal const string RESIZE_SELECTION_RESAMPLING = "resize-selection-resampling";
 }
 
 internal static class SettingDefaults

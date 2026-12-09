@@ -45,6 +45,7 @@ public sealed class EditActions
 	public Command FillSelection { get; }
 	public Command InvertSelection { get; }
 	public Command OffsetSelection { get; }
+	public Command ResizeSelection { get; }
 	public Command SelectAll { get; }
 	public Command Deselect { get; }
 	public Command LoadPalette { get; }
@@ -152,6 +153,12 @@ public sealed class EditActions
 			Resources.Icons.EditSelectionOffset,
 			shortcuts: ["<Primary><Shift>O"]);
 
+		ResizeSelection = new Command (
+			"resizeselection",
+			Translations.GetString ("Resize Selection..."),
+			null,
+			Resources.Icons.ImageResize);
+
 		SelectAll = new Command (
 			"selectall",
 			Translations.GetString ("Select All"),
@@ -219,6 +226,7 @@ public sealed class EditActions
 		edit_sel_section.AppendItem (FillSelection.CreateMenuItem ());
 		edit_sel_section.AppendItem (InvertSelection.CreateMenuItem ());
 		edit_sel_section.AppendItem (OffsetSelection.CreateMenuItem ());
+		edit_sel_section.AppendItem (ResizeSelection.CreateMenuItem ());
 
 		Gio.Menu palette_section = Gio.Menu.New ();
 
@@ -255,6 +263,7 @@ public sealed class EditActions
 			FillSelection,
 			InvertSelection,
 			OffsetSelection,
+			ResizeSelection,
 			LoadPalette,
 			SavePalette,
 			ResetPalette,
@@ -295,6 +304,7 @@ public sealed class EditActions
 			FillSelection.Sensitive = visible;
 			InvertSelection.Sensitive = visible;
 			OffsetSelection.Sensitive = visible;
+			ResizeSelection.Sensitive = visible;
 		};
 	}
 

@@ -37,21 +37,23 @@ public sealed partial class ResizeImageDialog
 	private Gtk.SpinButton vertical_spinner;
 	private Gtk.Label horizontal_units;
 	private Gtk.Label vertical_units;
+	private Gtk.Button reset_button;
 	private Gtk.CheckButton aspect_checkbox;
 	private Gtk.CheckButton percentage_radio;
 	private Gtk.CheckButton absolute_radio;
 	private Gtk.CheckButton[] resampling_radios;
 
-	private IWorkspaceService workspace = null!; // NRT - set by factory method
 	private ISettingsService settings = null!;
 
+	private Size reference_size;
+	private bool resizing_selection;
 	private bool value_changing;
 	private bool use_percentage;
 
 	const int SPACING = 6;
 
 	[MemberNotNull (nameof (horizontal_spinner), nameof (vertical_spinner))]
-	[MemberNotNull (nameof (horizontal_units), nameof (vertical_units))]
+	[MemberNotNull (nameof (horizontal_units), nameof (vertical_units), nameof (reset_button))]
 	[MemberNotNull (nameof (aspect_checkbox), nameof (absolute_radio), nameof (percentage_radio), nameof (resampling_radios))]
 	partial void Initialize ()
 	{
@@ -148,41 +150,70 @@ public sealed partial class ResizeImageDialog
 		vertical_spinner = verticalSpinner;
 		horizontal_units = horizontalUnits;
 		vertical_units = verticalUnits;
+		reset_button = resetButton;
 		aspect_checkbox = aspectCheckbox;
 		absolute_radio = absoluteRadio;
 		percentage_radio = percentageRadio;
 		resampling_radios = [bicubicRadio, nearestRadio];
 	}
 
-	private void Configure (IChromeService chrome, IWorkspaceService workspace, ISettingsService settings)
+	private void Configure (IChromeService chrome, IWorkspaceService workspace, ISettingsService settings, bool selection)
 	{
 		TransientFor = chrome.MainWindow;
-		this.workspace = workspace;
 		this.settings = settings;
+		resizing_selection = selection;
 
-		horizontal_spinner.Value = settings.GetSetting (SettingNames.RESIZE_IMAGE_WIDTH, workspace.ImageSize.Width);
-		vertical_spinner.Value = settings.GetSetting (SettingNames.RESIZE_IMAGE_HEIGHT, workspace.ImageSize.Height);
-		aspect_checkbox.Active = settings.GetSetting (SettingNames.RESIZE_IMAGE_MAINTAIN_ASPECT, true);
+		reference_size = selection
+			? GetSelectionSize (workspace)
+			: workspace.ImageSize;
+
+		if (selection) {
+			horizontal_spinner.Value = reference_size.Width;
+			vertical_spinner.Value = reference_size.Height;
+		} else {
+			horizontal_spinner.Value = settings.GetSetting (SettingNames.RESIZE_IMAGE_WIDTH, reference_size.Width);
+			vertical_spinner.Value = settings.GetSetting (SettingNames.RESIZE_IMAGE_HEIGHT, reference_size.Height);
+		}
+
+		aspect_checkbox.Active = settings.GetSetting (MaintainAspectKey, true);
+
 		resampling_radios[Math.Clamp (
-			settings.GetSetting (SettingNames.RESIZE_IMAGE_RESAMPLING, 0),
+			settings.GetSetting (ResamplingKey, 0),
 			0,
 			resampling_modes.Length - 1)].Active = true;
 
 		// Final initialization: selecting the unit converts the values above.
-		if (settings.GetSetting (SettingNames.RESIZE_IMAGE_USE_PERCENTAGE, true))
+		if (settings.GetSetting (UsePercentageKey, !selection))
 			percentage_radio.Active = true;
 		else
 			absolute_radio.Active = true;
+
+		Title = selection
+			? Translations.GetString ("Resize Selection")
+			: Translations.GetString ("Resize Image");
+
+		reset_button.TooltipText = selection
+			? Translations.GetString ("Reset to selection size")
+			: Translations.GetString ("Reset to image size");
 
 		UpdateUnits ();
 
 		horizontal_spinner.GrabFocus ();
 	}
 
-	internal static ResizeImageDialog New (IChromeService chrome, IWorkspaceService workspace, ISettingsService settings)
+	private static Size GetSelectionSize (IWorkspaceService workspace)
+	{
+		RectangleD bounds = workspace.ActiveDocument.Selection.GetBounds ();
+
+		return new Size (
+			Math.Max (1, (int) Math.Round (bounds.Width)),
+			Math.Max (1, (int) Math.Round (bounds.Height)));
+	}
+
+	internal static ResizeImageDialog New (IChromeService chrome, IWorkspaceService workspace, ISettingsService settings, bool selection = false)
 	{
 		ResizeImageDialog dialog = NewWithProperties ([]);
-		dialog.Configure (chrome, workspace, settings);
+		dialog.Configure (chrome, workspace, settings, selection);
 		return dialog;
 	}
 
@@ -193,13 +224,37 @@ public sealed partial class ResizeImageDialog
 
 		// Save settings for next time
 		Size newSize = GetResizeImageOptions ().NewSize;
-		settings.PutSetting (SettingNames.RESIZE_IMAGE_MAINTAIN_ASPECT, aspect_checkbox.Active);
-		settings.PutSetting (SettingNames.RESIZE_IMAGE_USE_PERCENTAGE, percentage_radio.Active);
-		settings.PutSetting (SettingNames.RESIZE_IMAGE_PERCENTAGE, use_percentage ? horizontal_spinner.GetValueAsInt () : 100);
-		settings.PutSetting (SettingNames.RESIZE_IMAGE_WIDTH, newSize.Width);
-		settings.PutSetting (SettingNames.RESIZE_IMAGE_HEIGHT, newSize.Height);
-		settings.PutSetting (SettingNames.RESIZE_IMAGE_RESAMPLING, GetResamplingIndex ());
+		settings.PutSetting (MaintainAspectKey, aspect_checkbox.Active);
+		settings.PutSetting (UsePercentageKey, percentage_radio.Active);
+		settings.PutSetting (PercentageKey, use_percentage ? horizontal_spinner.GetValueAsInt () : 100);
+		settings.PutSetting (WidthKey, newSize.Width);
+		settings.PutSetting (HeightKey, newSize.Height);
+		settings.PutSetting (ResamplingKey, GetResamplingIndex ());
 	}
+
+	private string MaintainAspectKey => resizing_selection
+		? SettingNames.RESIZE_SELECTION_MAINTAIN_ASPECT
+		: SettingNames.RESIZE_IMAGE_MAINTAIN_ASPECT;
+
+	private string UsePercentageKey => resizing_selection
+		? SettingNames.RESIZE_SELECTION_USE_PERCENTAGE
+		: SettingNames.RESIZE_IMAGE_USE_PERCENTAGE;
+
+	private string PercentageKey => resizing_selection
+		? SettingNames.RESIZE_SELECTION_PERCENTAGE
+		: SettingNames.RESIZE_IMAGE_PERCENTAGE;
+
+	private string WidthKey => resizing_selection
+		? SettingNames.RESIZE_SELECTION_WIDTH
+		: SettingNames.RESIZE_IMAGE_WIDTH;
+
+	private string HeightKey => resizing_selection
+		? SettingNames.RESIZE_SELECTION_HEIGHT
+		: SettingNames.RESIZE_IMAGE_HEIGHT;
+
+	private string ResamplingKey => resizing_selection
+		? SettingNames.RESIZE_SELECTION_RESAMPLING
+		: SettingNames.RESIZE_IMAGE_RESAMPLING;
 
 	private int GetResamplingIndex ()
 	{
@@ -218,8 +273,8 @@ public sealed partial class ResizeImageDialog
 	{
 		Size newSize = use_percentage
 			? new (
-				Width: PercentageToPixels (workspace.ImageSize.Width, horizontal_spinner.GetValueAsInt ()),
-				Height: PercentageToPixels (workspace.ImageSize.Height, vertical_spinner.GetValueAsInt ()))
+				Width: PercentageToPixels (reference_size.Width, horizontal_spinner.GetValueAsInt ()),
+				Height: PercentageToPixels (reference_size.Height, vertical_spinner.GetValueAsInt ()))
 			: new (
 				Width: horizontal_spinner.GetValueAsInt (),
 				Height: vertical_spinner.GetValueAsInt ());
@@ -267,11 +322,11 @@ public sealed partial class ResizeImageDialog
 		// Convert the values currently shown, so the same size stays selected.
 		value_changing = true;
 		if (use_percentage) {
-			horizontal_spinner.Value = PixelsToPercentage (workspace.ImageSize.Width, horizontal_spinner.GetValueAsInt ());
-			vertical_spinner.Value = PixelsToPercentage (workspace.ImageSize.Height, vertical_spinner.GetValueAsInt ());
+			horizontal_spinner.Value = PixelsToPercentage (reference_size.Width, horizontal_spinner.GetValueAsInt ());
+			vertical_spinner.Value = PixelsToPercentage (reference_size.Height, vertical_spinner.GetValueAsInt ());
 		} else {
-			horizontal_spinner.Value = PercentageToPixels (workspace.ImageSize.Width, horizontal_spinner.GetValueAsInt ());
-			vertical_spinner.Value = PercentageToPixels (workspace.ImageSize.Height, vertical_spinner.GetValueAsInt ());
+			horizontal_spinner.Value = PercentageToPixels (reference_size.Width, horizontal_spinner.GetValueAsInt ());
+			vertical_spinner.Value = PercentageToPixels (reference_size.Height, vertical_spinner.GetValueAsInt ());
 		}
 		value_changing = false;
 
@@ -291,7 +346,7 @@ public sealed partial class ResizeImageDialog
 		// same percentage, so the percentages are simply kept in sync.
 		horizontal_spinner.Value = use_percentage
 			? vertical_spinner.Value
-			: (int) (vertical_spinner.Value * workspace.ImageSize.Width / workspace.ImageSize.Height);
+			: (int) (vertical_spinner.Value * reference_size.Width / reference_size.Height);
 		value_changing = false;
 	}
 
@@ -306,15 +361,15 @@ public sealed partial class ResizeImageDialog
 		value_changing = true;
 		vertical_spinner.Value = use_percentage
 			? horizontal_spinner.Value
-			: (int) (horizontal_spinner.Value * workspace.ImageSize.Height / workspace.ImageSize.Width);
+			: (int) (horizontal_spinner.Value * reference_size.Height / reference_size.Width);
 		value_changing = false;
 	}
 
 	void OnResetButtonClicked (Gtk.Button button, EventArgs eventArgs)
 	{
 		value_changing = true;
-		horizontal_spinner.Value = use_percentage ? 100 : workspace.ImageSize.Width;
-		vertical_spinner.Value = use_percentage ? 100 : workspace.ImageSize.Height;
+		horizontal_spinner.Value = use_percentage ? 100 : reference_size.Width;
+		vertical_spinner.Value = use_percentage ? 100 : reference_size.Height;
 		value_changing = false;
 	}
 }

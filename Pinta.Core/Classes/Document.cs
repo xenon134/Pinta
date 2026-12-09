@@ -393,6 +393,147 @@ public sealed class Document
 		actions.View.UpdateCanvasScale ();
 	}
 
+	/// <summary>
+	/// Resizes the pixels inside the selection on the current layer, and
+	/// updates the selection to the new bounds.
+	/// </summary>
+	/// <param name="newBounds">Where the resized selection should end up.</param>
+	/// <param name="resamplingMode">Filter used to scale the selected pixels.</param>
+	public void ResizeSelection (RectangleD newBounds, ResamplingMode resamplingMode)
+	{
+		if (!Selection.Visible)
+			return;
+
+		RectangleD oldBounds = Selection.GetBounds ();
+		if (oldBounds.Width < 1 || oldBounds.Height < 1)
+			return;
+
+		// No-op if nothing would change.
+		SelectionResizeGeometry preview = CreateSelectionResizeGeometry (Selection, newBounds);
+		if (preview.OldRect == preview.NewRect)
+			return;
+
+		tools.Commit ();
+
+		// Some tools hold selected pixels in the temporary SelectionLayer;
+		// make sure they are rendered into the current user layer before
+		// reading from it. This is a no-op if the tool already committed.
+		if (Layers.ShowSelectionLayer)
+			FinishSelection ();
+
+		SelectionResizeGeometry geometry = CreateSelectionResizeGeometry (Selection, newBounds);
+		if (geometry.OldRect == geometry.NewRect)
+			return;
+
+		const string icon = Resources.Icons.ImageResize;
+		string translated_text = Translations.GetString ("Resize Selection");
+
+		SelectionHistoryItem selection_history = new (workspace, icon, translated_text);
+		selection_history.TakeSnapshot ();
+
+		int layer_index = Layers.CurrentUserLayerIndex;
+		ImageSurface old_surface = Layers[layer_index].Surface.Clone ();
+
+		ResizeSelectionPixels (Layers[layer_index].Surface, Selection, geometry, resamplingMode);
+
+		DocumentSelection resized_selection = geometry.NewSelection;
+		resized_selection.Visible = true;
+		Selection = resized_selection;
+		PreviousSelection = PreviousSelection.Transform (geometry.Transform);
+
+		CompoundHistoryItem history = new (icon, translated_text);
+		history.Push (selection_history);
+		history.Push (new SimpleHistoryItem (icon, translated_text, old_surface, layer_index));
+		Workspace.History.PushNewItem (history);
+
+		Workspace.Invalidate ();
+	}
+
+	/// <summary>
+	/// Snapped pixel rectangles, transform, and output selection for a selection resize.
+	/// </summary>
+	public readonly record struct SelectionResizeGeometry (
+		RectangleI OldRect,
+		RectangleI NewRect,
+		Matrix Transform,
+		DocumentSelection NewSelection);
+
+	public static SelectionResizeGeometry CreateSelectionResizeGeometry (DocumentSelection selection, RectangleD newBounds)
+	{
+		RectangleI oldRect = selection.GetBounds ().ToInt ();
+		RectangleI newRect = new (
+			(int) Math.Round (newBounds.X, MidpointRounding.AwayFromZero),
+			(int) Math.Round (newBounds.Y, MidpointRounding.AwayFromZero),
+			Math.Max (1, (int) Math.Round (newBounds.Width, MidpointRounding.AwayFromZero)),
+			Math.Max (1, (int) Math.Round (newBounds.Height, MidpointRounding.AwayFromZero)));
+
+		Matrix transform = CairoExtensions.CreateIdentityMatrix ();
+		transform.Translate (newRect.X, newRect.Y);
+		transform.Scale (
+			newRect.Width / (double) oldRect.Width,
+			newRect.Height / (double) oldRect.Height);
+		transform.Translate (-oldRect.X, -oldRect.Y);
+
+		return new (oldRect, newRect, transform, selection.Transform (transform));
+	}
+
+	/// <summary>
+	/// Replace the selected pixels on a canvas-sized layer surface with a
+	/// resampled version, using the given (snapped) geometry.
+	/// </summary>
+	public static void ResizeSelectionPixels (
+		ImageSurface layer_surface,
+		DocumentSelection selection,
+		SelectionResizeGeometry geometry,
+		ResamplingMode resamplingMode)
+	{
+		RectangleI oldRect = geometry.OldRect;
+		RectangleI newRect = geometry.NewRect;
+		DocumentSelection resized_selection = geometry.NewSelection;
+
+		// Lift the selected pixels into their own surface.
+		using ImageSurface source = CairoExtensions.CreateImageSurface (
+			Format.Argb32,
+			oldRect.Width,
+			oldRect.Height);
+
+		using (Context g = new (source)) {
+			g.Translate (-oldRect.X, -oldRect.Y);
+			g.AppendPath (selection.SelectionPath);
+			g.FillRule = FillRule.EvenOdd;
+			g.Clip ();
+			g.SetSourceSurface (layer_surface, 0, 0);
+			g.Paint ();
+		}
+
+
+		using (Context g = new (layer_surface)) {
+			g.FillRule = FillRule.EvenOdd;
+
+			// Remove the original selection's pixels before drawing the resized version.
+			g.AppendPath (selection.SelectionPath);
+			g.Operator = Operator.Clear;
+			g.Fill ();
+		}
+
+		using (Context g = new (layer_surface)) {
+			g.FillRule = FillRule.EvenOdd;
+			g.Operator = Operator.Clear;
+			g.AppendPath (resized_selection.SelectionPath);
+			g.Fill ();
+		}
+
+		using ImageSurface resized = CairoExtensions.ResizeSurface (
+			source,
+			new Size (newRect.Width, newRect.Height),
+			resamplingMode);
+
+		using (Context g = new (layer_surface)) {
+			g.SetSourceSurface (resized, newRect.X, newRect.Y);
+			g.Paint ();
+		}
+	}
+
 	// Rotate image 180 degrees (flip H+V)
 	public void RotateImage180 ()
 	{
