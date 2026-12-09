@@ -71,7 +71,9 @@ internal sealed class SelectionTransformTest
 		Document.TransformSelectionPixels (
 			surface,
 			selection,
-			geometry,
+			geometry.OldRect,
+			geometry.NewRect,
+			geometry.NewSelection,
 			source => Document.PermuteSelectionPixels (source, transform));
 
 		RectangleI newRect = geometry.NewRect;
@@ -139,7 +141,9 @@ internal sealed class SelectionTransformTest
 			Document.TransformSelectionPixels (
 				surface,
 				selection,
-				geometry,
+				geometry.OldRect,
+				geometry.NewRect,
+				geometry.NewSelection,
 				source => Document.PermuteSelectionPixels (source, transform));
 
 			ColorBgra actual = Pixel (surface, geometry.NewRect.X + to.X, geometry.NewRect.Y + to.Y);
@@ -181,7 +185,9 @@ internal sealed class SelectionTransformTest
 		Document.TransformSelectionPixels (
 			surface,
 			selection,
-			geometry,
+			geometry.OldRect,
+			geometry.NewRect,
+			geometry.NewSelection,
 			source => Document.PermuteSelectionPixels (source, Document.SelectionTransform.FlipHorizontal));
 
 		// The flipped center pixel comes from the mirrored source pixel,

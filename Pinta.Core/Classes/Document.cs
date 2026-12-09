@@ -394,8 +394,8 @@ public sealed class Document
 	}
 
 	/// <summary>
-	/// Resizes the pixels inside the selection on the current layer, and
-	/// updates the selection to the new bounds.
+	/// Resizes the pixels inside the selection, and updates the selection
+	/// to the new bounds. See <see cref="ApplySelectionTransform"/>.
 	/// </summary>
 	/// <param name="newBounds">Where the resized selection should end up.</param>
 	/// <param name="resamplingMode">Filter used to scale the selected pixels.</param>
@@ -435,9 +435,8 @@ public sealed class Document
 
 	/// <summary>
 	/// Flips or rotates (by a multiple of 90 degrees) the pixels inside the
-	/// selection, in place on the current layer unless they are floating,
-	/// exactly as <see cref="ResizeSelection"/> does. The selection follows
-	/// the transformed bounds, centered on its previous bounds.
+	/// selection. See <see cref="ApplySelectionTransform"/>. The selection
+	/// follows the transformed bounds, centered on its previous bounds.
 	/// </summary>
 	public void TransformSelection (SelectionTransform transform)
 	{
@@ -473,10 +472,12 @@ public sealed class Document
 	}
 
 	/// <summary>
-	/// Applies a pixel transform to the selection: floating pixels stay on
-	/// the SelectionLayer, otherwise the current layer is modified. Either
-	/// way this is a single undo step. The geometry must be current (any
-	/// tool commitment must already have happened).
+	/// Applies a pixel transform to the selection on the SelectionLayer,
+	/// lifting the pixels from the user layer first if they are not
+	/// already floating (like the move tool). The result stays floating,
+	/// on a surface covering both the old and new bounds, so pixels
+	/// outside the canvas are preserved. One undo step. The geometry
+	/// must be current (any tool commitment must already have happened).
 	/// </summary>
 	private void ApplySelectionTransform (
 		SelectionResizeGeometry geometry,
@@ -484,32 +485,50 @@ public sealed class Document
 		string icon,
 		string text)
 	{
-		BaseHistoryItem history;
+		bool was_floating = Layers.ShowSelectionLayer;
 
-		if (Layers.ShowSelectionLayer) {
-			// Transform the floating pixels in place, leaving the user
-			// layer underneath untouched.
-			MovePixelsHistoryItem floating_history = new (icon, text, this);
-			floating_history.TakeSnapshot (lift: false);
+		MovePixelsHistoryItem history = new (icon, text, this);
+		history.TakeSnapshot (lift: !was_floating);
 
-			Layers.SelectionLayer.Surface = CreateResizedSelectionSurface (geometry, transformPixels);
-			Layers.SelectionLayer.Transform.InitIdentity ();
+		// Render the selected pixels onto a surface covering the old and
+		// new bounds, which may extend past the canvas. The SelectionLayer
+		// transform below maps the surface back to canvas coordinates.
+		RectangleI cover = geometry.OldRect.Union (geometry.NewRect);
+		PointI origin = cover.Location;
 
-			history = floating_history;
-		} else {
-			SelectionHistoryItem selection_history = new (workspace, icon, text);
-			selection_history.TakeSnapshot ();
+		ImageSurface surface = RenderSelectionPixels (cover, copy_from_user_layer: !was_floating);
 
-			int layer_index = Layers.CurrentUserLayerIndex;
-			ImageSurface old_surface = Layers[layer_index].Surface.Clone ();
+		if (!was_floating) {
+			// Lift like the move tool: the pixels now live on the
+			// SelectionLayer, so clear them from the user layer.
+			Layers.CreateSelectionLayer ();
+			Layers.SelectionLayer.BlendMode = Layers.CurrentUserLayer.BlendMode;
+			Layers.SelectionLayer.Opacity = Layers.CurrentUserLayer.Opacity;
+			Layers.SelectionLayer.Hidden = Layers.CurrentUserLayer.Hidden;
 
-			TransformSelectionPixels (Layers[layer_index].Surface, Selection, geometry, transformPixels);
-
-			CompoundHistoryItem compound_history = new (icon, text);
-			compound_history.Push (selection_history);
-			compound_history.Push (new SimpleHistoryItem (icon, text, old_surface, layer_index));
-			history = compound_history;
+			using Context g = new (Layers.CurrentUserLayer.Surface);
+			g.AppendPath (Selection.SelectionPath);
+			g.FillRule = FillRule.EvenOdd;
+			g.Operator = Operator.Clear;
+			g.Fill ();
 		}
+
+		// Transform in surface coordinates.
+		Matrix to_surface = CairoExtensions.CreateMatrix (1, 0, 0, 1, -origin.X, -origin.Y);
+		DocumentSelection shifted_selection = Selection.Transform (to_surface);
+		DocumentSelection shifted_new_selection = geometry.NewSelection.Transform (to_surface);
+
+		TransformSelectionPixels (
+			surface,
+			shifted_selection,
+			new RectangleI (geometry.OldRect.X - origin.X, geometry.OldRect.Y - origin.Y, geometry.OldRect.Width, geometry.OldRect.Height),
+			new RectangleI (geometry.NewRect.X - origin.X, geometry.NewRect.Y - origin.Y, geometry.NewRect.Width, geometry.NewRect.Height),
+			shifted_new_selection,
+			transformPixels);
+
+		Layers.SelectionLayer.Surface = surface;
+		Layers.SelectionLayer.Transform = CairoExtensions.CreateMatrix (1, 0, 0, 1, origin.X, origin.Y);
+		Layers.ShowSelectionLayer = true;
 
 		DocumentSelection resized_selection = geometry.NewSelection;
 		resized_selection.Visible = true;
@@ -519,6 +538,30 @@ public sealed class Document
 		Workspace.History.PushNewItem (history);
 
 		Workspace.Invalidate ();
+	}
+
+	/// <summary>
+	/// Renders the currently selected pixels (from the user layer, or from
+	/// the floating SelectionLayer with its transform applied) onto a new
+	/// surface covering the given canvas rectangle.
+	/// </summary>
+	private ImageSurface RenderSelectionPixels (RectangleI cover, bool copy_from_user_layer)
+	{
+		ImageSurface surface = CairoExtensions.CreateImageSurface (Format.Argb32, cover.Width, cover.Height);
+
+		using (Context g = new (surface)) {
+			g.Translate (-cover.X, -cover.Y);
+			Selection.Clip (g);
+
+			if (copy_from_user_layer) {
+				g.SetSourceSurface (Layers.CurrentUserLayer.Surface, 0, 0);
+				g.Paint ();
+			} else {
+				Layers.SelectionLayer.DrawWithOperator (g, Operator.Source, opacity: 1.0, transform: true);
+			}
+		}
+
+		return surface;
 	}
 
 	/// <summary>
@@ -542,7 +585,7 @@ public sealed class Document
 			surface = Layers.CurrentUserLayer.Surface.Clone ();
 		}
 
-		TransformSelectionPixels (surface, Selection, geometry, transformPixels);
+		TransformSelectionPixels (surface, Selection, geometry.OldRect, geometry.NewRect, geometry.NewSelection, transformPixels);
 
 		return surface;
 	}
@@ -630,12 +673,12 @@ public sealed class Document
 	public static void TransformSelectionPixels (
 		ImageSurface layer_surface,
 		DocumentSelection selection,
-		SelectionResizeGeometry geometry,
+		RectangleI oldRect,
+		RectangleI newRect,
+		DocumentSelection newSelection,
 		Func<ImageSurface, ImageSurface> transformPixels)
 	{
-		RectangleI oldRect = geometry.OldRect;
-		RectangleI newRect = geometry.NewRect;
-		DocumentSelection resized_selection = geometry.NewSelection;
+		DocumentSelection resized_selection = newSelection;
 
 		// Lift the selected pixels into their own surface.
 		using ImageSurface source = CairoExtensions.CreateImageSurface (
