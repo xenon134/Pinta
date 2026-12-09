@@ -461,7 +461,14 @@ internal sealed partial class PintaCanvas
 
 		// The preview surface already has any floating transform baked in,
 		// so the preview layer must not apply it again.
-		preview_surface = document.CreateResizedSelectionSurface (CreateSelectionResizeGeometry (), ResamplingMode.Bilinear);
+		Document.SelectionResizeGeometry geometry = CreateSelectionResizeGeometry ();
+
+		preview_surface = document.CreateResizedSelectionSurface (
+			geometry,
+			source => CairoExtensions.ResizeSurface (
+				source,
+				new Size (geometry.NewRect.Width, geometry.NewRect.Height),
+				ResamplingMode.Bilinear));
 
 		Layer preview_layer = new (preview_surface) {
 			BlendMode = source.BlendMode,

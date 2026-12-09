@@ -269,7 +269,7 @@ partial class CairoExtensions
 		double y0)
 	{
 		Matrix matrix = new ();
-		matrix.Init (xx, xy, yx, yy, x0, y0);
+		matrix.Init (xx, yx, xy, yy, x0, y0);
 		return matrix;
 	}
 

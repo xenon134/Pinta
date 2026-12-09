@@ -424,33 +424,90 @@ public sealed class Document
 				return;
 		}
 
-		const string icon = Resources.Icons.ImageResize;
-		string translated_text = Translations.GetString ("Resize Selection");
+		Size newSize = new (geometry.NewRect.Width, geometry.NewRect.Height);
 
+		ApplySelectionTransform (
+			geometry,
+			source => CairoExtensions.ResizeSurface (source, newSize, resamplingMode),
+			Resources.Icons.ImageResize,
+			Translations.GetString ("Resize Selection"));
+	}
+
+	/// <summary>
+	/// Flips or rotates (by a multiple of 90 degrees) the pixels inside the
+	/// selection, in place on the current layer unless they are floating,
+	/// exactly as <see cref="ResizeSelection"/> does. The selection follows
+	/// the transformed bounds, centered on its previous bounds.
+	/// </summary>
+	public void TransformSelection (SelectionTransform transform)
+	{
+		if (!Selection.Visible)
+			return;
+
+		RectangleD oldBounds = Selection.GetBounds ();
+		if (oldBounds.Width < 1 || oldBounds.Height < 1)
+			return;
+
+		SelectionResizeGeometry geometry = CreateSelectionTransformGeometry (Selection, transform);
+
+		if (!Layers.ShowSelectionLayer) {
+			tools.Commit ();
+
+			geometry = CreateSelectionTransformGeometry (Selection, transform);
+		}
+
+		(string icon, string text) = transform switch {
+			SelectionTransform.FlipHorizontal => (Resources.Icons.ImageFlipHorizontal, Translations.GetString ("Flip Selection Horizontal")),
+			SelectionTransform.FlipVertical => (Resources.Icons.ImageFlipVertical, Translations.GetString ("Flip Selection Vertical")),
+			SelectionTransform.RotateCW => (Resources.Icons.ImageRotate90CW, Translations.GetString ("Rotate Selection 90° Clockwise")),
+			SelectionTransform.RotateCCW => (Resources.Icons.ImageRotate90CCW, Translations.GetString ("Rotate Selection 90° Counter-Clockwise")),
+			SelectionTransform.Rotate180 => (Resources.Icons.ImageRotate180, Translations.GetString ("Rotate Selection 180°")),
+			_ => throw new ArgumentOutOfRangeException (nameof (transform)),
+		};
+
+		ApplySelectionTransform (
+			geometry,
+			source => PermuteSelectionPixels (source, transform),
+			icon,
+			text);
+	}
+
+	/// <summary>
+	/// Applies a pixel transform to the selection: floating pixels stay on
+	/// the SelectionLayer, otherwise the current layer is modified. Either
+	/// way this is a single undo step. The geometry must be current (any
+	/// tool commitment must already have happened).
+	/// </summary>
+	private void ApplySelectionTransform (
+		SelectionResizeGeometry geometry,
+		Func<ImageSurface, ImageSurface> transformPixels,
+		string icon,
+		string text)
+	{
 		BaseHistoryItem history;
 
 		if (Layers.ShowSelectionLayer) {
-			// Resize the floating pixels in place, leaving the user
+			// Transform the floating pixels in place, leaving the user
 			// layer underneath untouched.
-			MovePixelsHistoryItem floating_history = new (icon, translated_text, this);
+			MovePixelsHistoryItem floating_history = new (icon, text, this);
 			floating_history.TakeSnapshot (lift: false);
 
-			Layers.SelectionLayer.Surface = CreateResizedSelectionSurface (geometry, resamplingMode);
+			Layers.SelectionLayer.Surface = CreateResizedSelectionSurface (geometry, transformPixels);
 			Layers.SelectionLayer.Transform.InitIdentity ();
 
 			history = floating_history;
 		} else {
-			SelectionHistoryItem selection_history = new (workspace, icon, translated_text);
+			SelectionHistoryItem selection_history = new (workspace, icon, text);
 			selection_history.TakeSnapshot ();
 
 			int layer_index = Layers.CurrentUserLayerIndex;
 			ImageSurface old_surface = Layers[layer_index].Surface.Clone ();
 
-			ResizeSelectionPixels (Layers[layer_index].Surface, Selection, geometry, resamplingMode);
+			TransformSelectionPixels (Layers[layer_index].Surface, Selection, geometry, transformPixels);
 
-			CompoundHistoryItem compound_history = new (icon, translated_text);
+			CompoundHistoryItem compound_history = new (icon, text);
 			compound_history.Push (selection_history);
-			compound_history.Push (new SimpleHistoryItem (icon, translated_text, old_surface, layer_index));
+			compound_history.Push (new SimpleHistoryItem (icon, text, old_surface, layer_index));
 			history = compound_history;
 		}
 
@@ -465,12 +522,12 @@ public sealed class Document
 	}
 
 	/// <summary>
-	/// Returns the selected pixels resized to the given geometry, on a
+	/// Returns the selected pixels transformed to the given geometry, on a
 	/// canvas-aligned surface. The document is not modified.
 	/// </summary>
 	public ImageSurface CreateResizedSelectionSurface (
 		SelectionResizeGeometry geometry,
-		ResamplingMode resamplingMode)
+		Func<ImageSurface, ImageSurface> transformPixels)
 	{
 		ImageSurface surface;
 
@@ -485,8 +542,7 @@ public sealed class Document
 			surface = Layers.CurrentUserLayer.Surface.Clone ();
 		}
 
-		if (geometry.OldRect != geometry.NewRect)
-			ResizeSelectionPixels (surface, Selection, geometry, resamplingMode);
+		TransformSelectionPixels (surface, Selection, geometry, transformPixels);
 
 		return surface;
 	}
@@ -520,14 +576,62 @@ public sealed class Document
 	}
 
 	/// <summary>
-	/// Replace the selected pixels on a canvas-sized layer surface with a
-	/// resampled version, using the given (snapped) geometry.
+	/// Exact flips and quarter turns that can be applied to the pixels
+	/// inside a selection.
 	/// </summary>
-	public static void ResizeSelectionPixels (
+	public enum SelectionTransform
+	{
+		FlipHorizontal,
+		FlipVertical,
+		RotateCW,
+		RotateCCW,
+		Rotate180,
+	}
+
+	/// <summary>
+	/// Geometry for flipping or quarter-turning a selection about its
+	/// center, with the new bounds snapped like a resize.
+	/// </summary>
+	public static SelectionResizeGeometry CreateSelectionTransformGeometry (
+		DocumentSelection selection,
+		SelectionTransform transform)
+	{
+		RectangleI oldRect = selection.GetBounds ().ToInt ();
+
+		bool swaps_dimensions = transform is SelectionTransform.RotateCW or SelectionTransform.RotateCCW;
+		RectangleI newRect = new (
+			(int) Math.Round (oldRect.X + (oldRect.Width - (swaps_dimensions ? oldRect.Height : oldRect.Width)) / 2.0, MidpointRounding.AwayFromZero),
+			(int) Math.Round (oldRect.Y + (oldRect.Height - (swaps_dimensions ? oldRect.Width : oldRect.Height)) / 2.0, MidpointRounding.AwayFromZero),
+			swaps_dimensions ? oldRect.Height : oldRect.Width,
+			swaps_dimensions ? oldRect.Width : oldRect.Height);
+
+		int ox = oldRect.X, oy = oldRect.Y;
+		int nx = newRect.X, ny = newRect.Y;
+		int nw = newRect.Width, nh = newRect.Height;
+
+		Matrix matrix = transform switch {
+			SelectionTransform.FlipHorizontal => CairoExtensions.CreateMatrix (-1, 0, 0, 1, nx + nw + ox, 0),
+			SelectionTransform.FlipVertical => CairoExtensions.CreateMatrix (1, 0, 0, -1, 0, ny + nh + oy),
+			SelectionTransform.Rotate180 => CairoExtensions.CreateMatrix (-1, 0, 0, -1, nx + nw + ox, ny + nh + oy),
+			SelectionTransform.RotateCW => CairoExtensions.CreateMatrix (0, -1, 1, 0, nx + nw + oy, ny - ox),
+			SelectionTransform.RotateCCW => CairoExtensions.CreateMatrix (0, 1, -1, 0, nx - oy, ny + nh + ox),
+			_ => throw new ArgumentOutOfRangeException (nameof (transform)),
+		};
+
+		return new (oldRect, newRect, matrix, selection.Transform (matrix));
+	}
+
+	/// <summary>
+	/// Replace the selected pixels on a canvas-sized layer surface with a
+	/// transformed version, using the given (snapped) geometry. The
+	/// transform receives the selection's pixels cropped to its bounds
+	/// and returns the replacement pixels at the new bounds' size.
+	/// </summary>
+	public static void TransformSelectionPixels (
 		ImageSurface layer_surface,
 		DocumentSelection selection,
 		SelectionResizeGeometry geometry,
-		ResamplingMode resamplingMode)
+		Func<ImageSurface, ImageSurface> transformPixels)
 	{
 		RectangleI oldRect = geometry.OldRect;
 		RectangleI newRect = geometry.NewRect;
@@ -551,27 +655,61 @@ public sealed class Document
 		using (Context g = new (layer_surface)) {
 			g.FillRule = FillRule.EvenOdd;
 
-			// Remove the original selection's pixels before drawing the resized version.
+			// Remove the original selection's pixels before drawing the transformed version.
 			g.AppendPath (selection.SelectionPath);
 			g.Operator = Operator.Clear;
 			g.Fill ();
 		}
 
-		using ImageSurface resized = CairoExtensions.ResizeSurface (
-			source,
-			new Size (newRect.Width, newRect.Height),
-			resamplingMode);
+		using ImageSurface transformed = transformPixels (source);
 
-		// Replace the pixels inside the resized selection using Source, so
+		// Replace the pixels inside the transformed selection using Source, so
 		// transparent output pixels clear instead of blending underneath.
 		using (Context g = new (layer_surface)) {
 			g.FillRule = FillRule.EvenOdd;
 			g.AppendPath (resized_selection.SelectionPath);
 			g.Clip ();
 			g.Operator = Operator.Source;
-			g.SetSourceSurface (resized, newRect.X, newRect.Y);
+			g.SetSourceSurface (transformed, newRect.X, newRect.Y);
 			g.Paint ();
 		}
+	}
+
+	/// <summary>
+	/// Exact pixel permutation for flips and 90-degree rotations. The
+	/// result has the source's dimensions swapped for quarter turns.
+	/// </summary>
+	internal static ImageSurface PermuteSelectionPixels (ImageSurface source, SelectionTransform transform)
+	{
+		int width = source.Width;
+		int height = source.Height;
+		bool swaps_dimensions = transform is SelectionTransform.RotateCW or SelectionTransform.RotateCCW;
+
+		ImageSurface dest = CairoExtensions.CreateImageSurface (
+			Format.Argb32,
+			swaps_dimensions ? height : width,
+			swaps_dimensions ? width : height);
+
+		source.Flush ();
+
+		ReadOnlySpan<ColorBgra> src = source.GetReadOnlyPixelData ();
+		Span<ColorBgra> dst = dest.GetPixelData ();
+
+		for (int y = 0; y < dest.Height; y++) {
+			for (int x = 0; x < dest.Width; x++) {
+				dst[y * dest.Width + x] = transform switch {
+					SelectionTransform.FlipHorizontal => src[y * width + (width - 1 - x)],
+					SelectionTransform.FlipVertical => src[(height - 1 - y) * width + x],
+					SelectionTransform.Rotate180 => src[(height - 1 - y) * width + (width - 1 - x)],
+					SelectionTransform.RotateCW => src[(height - 1 - x) * width + y],
+					SelectionTransform.RotateCCW => src[x * width + (width - 1 - y)],
+					_ => throw new ArgumentOutOfRangeException (nameof (transform)),
+				};
+			}
+		}
+
+		dest.MarkDirty ();
+		return dest;
 	}
 
 	// Rotate image 180 degrees (flip H+V)

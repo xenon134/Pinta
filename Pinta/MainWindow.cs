@@ -553,6 +553,20 @@ internal sealed class MainWindow
 
 		// --- Image: crop, rotate and mirror dropdowns, plus a placeholder for
 		// the (not yet implemented) remove background action.
+		// The rotate/mirror entries act on the selection when one is active,
+		// and on the whole image otherwise.
+		void AppendTransformEntry (Gtk.Box menu, Gtk.Popover popover, Command image_command, Command selection_command)
+		{
+			RibbonControls.AppendLabeledEntry (menu, image_command.Label, () => {
+				popover.Popdown ();
+
+				bool selection_active = PintaCore.Workspace.HasOpenDocuments
+					&& PintaCore.Workspace.ActiveDocument.Selection.Visible;
+
+				(selection_active ? selection_command : image_command).Activate ();
+			});
+		}
+
 		Gtk.Box image_content = RibbonBar.CreateContent ();
 		Gtk.Grid image_grid = Gtk.Grid.New ();
 		image_grid.ColumnSpacing = 6;
@@ -561,16 +575,16 @@ internal sealed class MainWindow
 
 		Gtk.Popover rotate_popover = Gtk.Popover.New ();
 		Gtk.Box rotate_menu = RibbonControls.CreateMenu ();
-		RibbonControls.AppendCommandEntry (rotate_menu, PintaCore.Actions.Image.RotateCW, rotate_popover);
-		RibbonControls.AppendCommandEntry (rotate_menu, PintaCore.Actions.Image.RotateCCW, rotate_popover);
-		RibbonControls.AppendCommandEntry (rotate_menu, PintaCore.Actions.Image.Rotate180, rotate_popover);
+		AppendTransformEntry (rotate_menu, rotate_popover, PintaCore.Actions.Image.RotateCW, PintaCore.Actions.Edit.RotateSelectionCW);
+		AppendTransformEntry (rotate_menu, rotate_popover, PintaCore.Actions.Image.RotateCCW, PintaCore.Actions.Edit.RotateSelectionCCW);
+		AppendTransformEntry (rotate_menu, rotate_popover, PintaCore.Actions.Image.Rotate180, PintaCore.Actions.Edit.RotateSelection180);
 		rotate_popover.Child = rotate_menu;
 		image_grid.Attach (RibbonControls.CreateMenuButton (Resources.Icons.ImageRotate90CW, Translations.GetString ("Rotate"), rotate_popover), 1, 0, 1, 1);
 
 		Gtk.Popover mirror_popover = Gtk.Popover.New ();
 		Gtk.Box mirror_menu = RibbonControls.CreateMenu ();
-		RibbonControls.AppendCommandEntry (mirror_menu, PintaCore.Actions.Image.FlipHorizontal, mirror_popover);
-		RibbonControls.AppendCommandEntry (mirror_menu, PintaCore.Actions.Image.FlipVertical, mirror_popover);
+		AppendTransformEntry (mirror_menu, mirror_popover, PintaCore.Actions.Image.FlipHorizontal, PintaCore.Actions.Edit.FlipSelectionHorizontal);
+		AppendTransformEntry (mirror_menu, mirror_popover, PintaCore.Actions.Image.FlipVertical, PintaCore.Actions.Edit.FlipSelectionVertical);
 		mirror_popover.Child = mirror_menu;
 		image_grid.Attach (RibbonControls.CreateMenuButton (Resources.Icons.ImageFlipHorizontal, Translations.GetString ("Mirror"), mirror_popover), 0, 1, 1, 1);
 

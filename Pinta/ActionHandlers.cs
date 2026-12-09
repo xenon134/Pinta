@@ -135,6 +135,12 @@ public sealed class ActionHandlers
 		PintaCore.Actions.Edit.FillSelection.Sensitive = enable;
 		PintaCore.Actions.Edit.InvertSelection.Sensitive = enable;
 		PintaCore.Actions.Edit.OffsetSelection.Sensitive = enable;
+		PintaCore.Actions.Edit.ResizeSelection.Sensitive = enable;
+		PintaCore.Actions.Edit.FlipSelectionHorizontal.Sensitive = enable;
+		PintaCore.Actions.Edit.FlipSelectionVertical.Sensitive = enable;
+		PintaCore.Actions.Edit.RotateSelectionCW.Sensitive = enable;
+		PintaCore.Actions.Edit.RotateSelectionCCW.Sensitive = enable;
+		PintaCore.Actions.Edit.RotateSelection180.Sensitive = enable;
 		PintaCore.Actions.Edit.SelectAll.Sensitive = enable;
 		PintaCore.Actions.Edit.Deselect.Sensitive = enable;
 

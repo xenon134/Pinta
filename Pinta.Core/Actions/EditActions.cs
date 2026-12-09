@@ -46,6 +46,11 @@ public sealed class EditActions
 	public Command InvertSelection { get; }
 	public Command OffsetSelection { get; }
 	public Command ResizeSelection { get; }
+	public Command FlipSelectionHorizontal { get; }
+	public Command FlipSelectionVertical { get; }
+	public Command RotateSelectionCW { get; }
+	public Command RotateSelectionCCW { get; }
+	public Command RotateSelection180 { get; }
 	public Command SelectAll { get; }
 	public Command Deselect { get; }
 	public Command LoadPalette { get; }
@@ -159,6 +164,36 @@ public sealed class EditActions
 			null,
 			Resources.Icons.ImageResize);
 
+		FlipSelectionHorizontal = new Command (
+			"flipselectionhorizontal",
+			Translations.GetString ("Flip Selection Horizontal"),
+			null,
+			Resources.Icons.ImageFlipHorizontal);
+
+		FlipSelectionVertical = new Command (
+			"flipselectionvertical",
+			Translations.GetString ("Flip Selection Vertical"),
+			null,
+			Resources.Icons.ImageFlipVertical);
+
+		RotateSelectionCW = new Command (
+			"rotateselectioncw",
+			Translations.GetString ("Rotate Selection 90° Clockwise"),
+			null,
+			Resources.Icons.ImageRotate90CW);
+
+		RotateSelectionCCW = new Command (
+			"rotateselectionccw",
+			Translations.GetString ("Rotate Selection 90° Counter-Clockwise"),
+			null,
+			Resources.Icons.ImageRotate90CCW);
+
+		RotateSelection180 = new Command (
+			"rotateselection180",
+			Translations.GetString ("Rotate Selection 180°"),
+			null,
+			Resources.Icons.ImageRotate180);
+
 		SelectAll = new Command (
 			"selectall",
 			Translations.GetString ("Select All"),
@@ -227,6 +262,11 @@ public sealed class EditActions
 		edit_sel_section.AppendItem (InvertSelection.CreateMenuItem ());
 		edit_sel_section.AppendItem (OffsetSelection.CreateMenuItem ());
 		edit_sel_section.AppendItem (ResizeSelection.CreateMenuItem ());
+		edit_sel_section.AppendItem (FlipSelectionHorizontal.CreateMenuItem ());
+		edit_sel_section.AppendItem (FlipSelectionVertical.CreateMenuItem ());
+		edit_sel_section.AppendItem (RotateSelectionCW.CreateMenuItem ());
+		edit_sel_section.AppendItem (RotateSelectionCCW.CreateMenuItem ());
+		edit_sel_section.AppendItem (RotateSelection180.CreateMenuItem ());
 
 		Gio.Menu palette_section = Gio.Menu.New ();
 
@@ -264,6 +304,11 @@ public sealed class EditActions
 			InvertSelection,
 			OffsetSelection,
 			ResizeSelection,
+			FlipSelectionHorizontal,
+			FlipSelectionVertical,
+			RotateSelectionCW,
+			RotateSelectionCCW,
+			RotateSelection180,
 			LoadPalette,
 			SavePalette,
 			ResetPalette,
@@ -292,6 +337,12 @@ public sealed class EditActions
 		ResetPalette.Activated += HandlerPintaCoreActionsEditResetPaletteActivated;
 		InvertSelection.Activated += HandleInvertSelectionActivated;
 
+		FlipSelectionHorizontal.Activated += (_, _) => workspace.ActiveDocument.TransformSelection (Document.SelectionTransform.FlipHorizontal);
+		FlipSelectionVertical.Activated += (_, _) => workspace.ActiveDocument.TransformSelection (Document.SelectionTransform.FlipVertical);
+		RotateSelectionCW.Activated += (_, _) => workspace.ActiveDocument.TransformSelection (Document.SelectionTransform.RotateCW);
+		RotateSelectionCCW.Activated += (_, _) => workspace.ActiveDocument.TransformSelection (Document.SelectionTransform.RotateCCW);
+		RotateSelection180.Activated += (_, _) => workspace.ActiveDocument.TransformSelection (Document.SelectionTransform.Rotate180);
+
 		workspace.ActiveDocumentChanged += WorkspaceActiveDocumentChanged;
 
 		workspace.SelectionChanged += (o, _) => {
@@ -305,6 +356,11 @@ public sealed class EditActions
 			InvertSelection.Sensitive = visible;
 			OffsetSelection.Sensitive = visible;
 			ResizeSelection.Sensitive = visible;
+			FlipSelectionHorizontal.Sensitive = visible;
+			FlipSelectionVertical.Sensitive = visible;
+			RotateSelectionCW.Sensitive = visible;
+			RotateSelectionCCW.Sensitive = visible;
+			RotateSelection180.Sensitive = visible;
 		};
 	}
 
