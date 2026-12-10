@@ -56,6 +56,8 @@ internal sealed partial class PintaCanvas
 	private readonly CanvasResizeHandles resize_handles = new ();
 	private readonly SelectionResizeHandles selection_resize_handles = new ();
 
+	private PointD context_menu_press_point;
+
 	[MemberNotNull (nameof (cr))]
 	partial void Initialize ()
 	{
@@ -70,6 +72,15 @@ internal sealed partial class PintaCanvas
 		Halign = Gtk.Align.Center;
 		Vexpand = false;
 		Valign = Gtk.Align.Center;
+
+		// A right click (without dragging) opens the context menu. Drags
+		// with the right button still go to the tools (e.g. rotating the
+		// selection); see OnContextMenuReleased.
+		Gtk.GestureClick context_menu_gesture = Gtk.GestureClick.New ();
+		context_menu_gesture.SetButton (Gdk.Constants.BUTTON_SECONDARY);
+		context_menu_gesture.OnPressed += (_, args) => context_menu_press_point = new PointD (args.X, args.Y);
+		context_menu_gesture.OnReleased += (_, args) => OnContextMenuReleased (args);
+		AddController (context_menu_gesture);
 	}
 
 	/// <summary>
@@ -488,6 +499,203 @@ internal sealed partial class PintaCanvas
 
 	private Document.SelectionResizeGeometry CreateSelectionResizeGeometry ()
 		=> Document.CreateSelectionResizeGeometry (document.Selection, selection_resize_handles.PreviewBounds);
+
+	// --- Context menu ---------------------------------------------------------
+
+	private void OnContextMenuReleased (Gtk.GestureClick.ReleasedSignalArgs args)
+	{
+		PointD release_point = new (args.X, args.Y);
+
+		// Only a click opens the menu; a right-button drag (e.g. rotating
+		// the selection) must not.
+		if (release_point.DistanceSquared (context_menu_press_point) > 25)
+			return;
+
+		ShowContextMenu (release_point);
+	}
+
+	private void ShowContextMenu (PointD point)
+	{
+		ActionManager actions = PintaCore.Actions;
+		bool selection_visible = document.Selection.Visible;
+
+		Gtk.Box menu_box = Gtk.Box.New (Gtk.Orientation.Vertical, 2);
+		menu_box.AddCssClass ("context-menu");
+		menu_box.MarginStart = 6;
+		menu_box.MarginEnd = 6;
+		menu_box.MarginTop = 6;
+		menu_box.MarginBottom = 6;
+		menu_box.WidthRequest = 270;
+
+		Gtk.Popover? popover = null;
+
+		Gtk.Button CreateButton (string label, string? icon_name, string? shortcut_text, Action on_clicked)
+		{
+			Gtk.Box content = Gtk.Box.New (Gtk.Orientation.Horizontal, 10);
+
+			if (icon_name is not null) {
+				Gtk.Image icon = Gtk.Image.NewFromIconName (icon_name);
+				icon.PixelSize = 16;
+				content.Append (icon);
+			}
+
+			Gtk.Label label_widget = Gtk.Label.New (label);
+			label_widget.Xalign = 0.0f;
+			label_widget.Hexpand = true;
+			content.Append (label_widget);
+
+			if (shortcut_text is not null) {
+				Gtk.Label shortcut_widget = Gtk.Label.New (shortcut_text);
+				shortcut_widget.AddCssClass ("dim-label");
+				content.Append (shortcut_widget);
+			}
+
+			Gtk.Button button = Gtk.Button.New ();
+			button.Child = content;
+			button.Halign = Gtk.Align.Fill;
+			button.SetCssClasses (["flat"]);
+			button.OnClicked += (_, _) => on_clicked ();
+			return button;
+		}
+
+		Gtk.Button CreateCommandButton (string label, Command command, string? accel = null)
+		{
+			string? shortcut = accel ?? (command.Shortcuts.IsEmpty ? null : command.Shortcuts[0]);
+
+			Gtk.Button button = CreateButton (
+				label,
+				command.IconName,
+				shortcut is null ? null : FormatShortcut (shortcut),
+				() => {
+					popover?.Popdown ();
+					command.Activate ();
+				});
+			button.Sensitive = command.Sensitive;
+			return button;
+		}
+
+		void AddSubmenu (string label, string icon_name, params (string item_label, Command command)[] entries)
+		{
+			Gtk.Popover? submenu = null;
+			Gtk.Button? header = null;
+
+			header = CreateButton (label, icon_name, null, () => {
+				if (submenu is null) {
+					Gtk.Box submenu_box = Gtk.Box.New (Gtk.Orientation.Vertical, 2);
+					submenu_box.AddCssClass ("context-menu");
+					submenu_box.MarginStart = 6;
+					submenu_box.MarginEnd = 6;
+					submenu_box.MarginTop = 6;
+					submenu_box.MarginBottom = 6;
+					submenu_box.WidthRequest = 270;
+
+					foreach ((string item_label, Command command) in entries) {
+						string? shortcut = command.Shortcuts.IsEmpty ? null : command.Shortcuts[0];
+
+						Gtk.Button entry = CreateButton (
+							item_label,
+							command.IconName,
+							shortcut is null ? null : FormatShortcut (shortcut),
+							() => {
+								submenu?.Popdown ();
+								popover?.Popdown ();
+								command.Activate ();
+							});
+						entry.Sensitive = command.Sensitive;
+						submenu_box.Append (entry);
+					}
+
+					submenu = Gtk.Popover.New ();
+					submenu.Child = submenu_box;
+					submenu.Position = Gtk.PositionType.Right;
+					submenu.SetParent (header!);
+				}
+
+				submenu.Popup ();
+			});
+
+			Gtk.Image chevron = Gtk.Image.NewFromIconName ("pan-end-symbolic");
+			chevron.PixelSize = 16;
+			((Gtk.Box) header!.Child!).Append (chevron);
+
+			menu_box.Append (header!);
+		}
+
+		menu_box.Append (CreateCommandButton ("Cut", actions.Edit.Cut));
+		menu_box.Append (CreateCommandButton ("Copy", actions.Edit.Copy));
+		menu_box.Append (CreateCommandButton ("Copy Merged", actions.Edit.CopyMerged));
+		menu_box.Append (CreateCommandButton ("Paste", actions.Edit.Paste));
+		menu_box.Append (Gtk.Separator.New (Gtk.Orientation.Horizontal));
+
+		menu_box.Append (CreateCommandButton ("Crop", actions.Image.CropToSelection));
+		menu_box.Append (CreateCommandButton ("Select all", actions.Edit.SelectAll));
+		menu_box.Append (CreateCommandButton ("Invert selection", actions.Edit.InvertSelection));
+		menu_box.Append (CreateCommandButton ("Delete", actions.Edit.EraseSelection));
+		menu_box.Append (Gtk.Separator.New (Gtk.Orientation.Horizontal));
+
+		// Rotate and Flip act on the selection when one is active, and on
+		// the whole image otherwise (like the ribbon buttons).
+		AddSubmenu (
+			"Rotate",
+			Resources.Icons.ImageRotate90CW,
+			("Rotate 90° Clockwise", selection_visible ? actions.Edit.RotateSelectionCW : actions.Image.RotateCW),
+			("Rotate 90° Counter-Clockwise", selection_visible ? actions.Edit.RotateSelectionCCW : actions.Image.RotateCCW),
+			("Rotate 180°", selection_visible ? actions.Edit.RotateSelection180 : actions.Image.Rotate180));
+
+		AddSubmenu (
+			"Flip",
+			Resources.Icons.ImageFlipHorizontal,
+			("Flip Horizontal", selection_visible ? actions.Edit.FlipSelectionHorizontal : actions.Image.FlipHorizontal),
+			("Flip Vertical", selection_visible ? actions.Edit.FlipSelectionVertical : actions.Image.FlipVertical));
+
+		menu_box.Append (CreateCommandButton (
+			"Resize",
+			selection_visible ? actions.Edit.ResizeSelection : actions.Image.Resize,
+			accel: "<Primary>R"));
+
+		Command? invert_colors = actions.Adjustments.Actions.FirstOrDefault (a => a.Name == "InvertColorsEffect");
+		if (invert_colors is not null) {
+			menu_box.Append (Gtk.Separator.New (Gtk.Orientation.Horizontal));
+			menu_box.Append (CreateCommandButton ("Invert Colors", invert_colors));
+		}
+
+		popover = Gtk.Popover.New ();
+		popover.Child = menu_box;
+
+		// Parent to the viewport rather than the canvas itself: the canvas
+		// widget is only as tall as the image, which would clip the menu.
+		Gtk.Widget parent = GetParent () ?? this;
+		popover.SetParent (parent);
+
+		PointD parent_point = point;
+		if (parent != this)
+			this.TranslateCoordinates (parent, point, out parent_point);
+
+		popover.PointingTo = new Gdk.Rectangle {
+			X = (int) parent_point.X,
+			Y = (int) parent_point.Y,
+			Width = 1,
+			Height = 1,
+		};
+		popover.Popup ();
+	}
+
+	private static string FormatShortcut (string shortcut)
+	{
+		// "<Primary><Shift>N" -> "Ctrl+Shift+N"; "Delete" stays "Delete".
+		List<string> parts = [];
+		foreach (string token in shortcut.Split ('>', StringSplitOptions.RemoveEmptyEntries)) {
+			parts.Add (token.TrimStart ('<') switch {
+				"Primary" or "Control" => "Ctrl",
+				"Shift" => "Shift",
+				"Alt" => "Alt",
+				"Super" => "Super",
+				var key => key,
+			});
+		}
+
+		return string.Join ("+", parts);
+	}
 
 	private void DrawHandles (Gtk.Snapshot snapshot, Graphene.Rect canvasViewBounds)
 	{
