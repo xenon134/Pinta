@@ -633,21 +633,24 @@ internal sealed partial class PintaCanvas
 		menu_box.Append (CreateCommandButton ("Delete", actions.Edit.EraseSelection));
 		menu_box.Append (Gtk.Separator.New (Gtk.Orientation.Horizontal));
 
-		// Rotate and Flip act on the selection when one is active, and on
-		// the whole image otherwise (like the ribbon buttons).
+		// Rotate and Flip dispatch on the selection inside the Image
+		// commands themselves, so menu, ribbon, context menu and
+		// shortcuts (Ctrl+H/G/J) all behave identically.
 		AddSubmenu (
 			"Rotate",
 			Resources.Icons.ImageRotate90CW,
-			("Rotate 90° Clockwise", selection_visible ? actions.Edit.RotateSelectionCW : actions.Image.RotateCW),
-			("Rotate 90° Counter-Clockwise", selection_visible ? actions.Edit.RotateSelectionCCW : actions.Image.RotateCCW),
-			("Rotate 180°", selection_visible ? actions.Edit.RotateSelection180 : actions.Image.Rotate180));
+			("Rotate 90° Clockwise", actions.Image.RotateCW),
+			("Rotate 90° Counter-Clockwise", actions.Image.RotateCCW),
+			("Rotate 180°", actions.Image.Rotate180));
 
 		AddSubmenu (
 			"Flip",
 			Resources.Icons.ImageFlipHorizontal,
-			("Flip Horizontal", selection_visible ? actions.Edit.FlipSelectionHorizontal : actions.Image.FlipHorizontal),
-			("Flip Vertical", selection_visible ? actions.Edit.FlipSelectionVertical : actions.Image.FlipVertical));
+			("Flip Horizontal", actions.Image.FlipHorizontal),
+			("Flip Vertical", actions.Image.FlipVertical));
 
+		// Resize mirrors the Ctrl+R shortcut, which MainWindow intercepts
+		// to open Resize Selection when a selection is active.
 		menu_box.Append (CreateCommandButton (
 			"Resize",
 			selection_visible ? actions.Edit.ResizeSelection : actions.Image.Resize,

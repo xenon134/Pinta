@@ -188,6 +188,11 @@ public sealed class ImageActions
 	{
 		Document doc = workspace.ActiveDocument;
 
+		if (doc.Selection.Visible) {
+			doc.TransformSelection (Document.SelectionTransform.RotateCCW);
+			return;
+		}
+
 		tools.Commit ();
 
 		doc.RotateImageCCW ();
@@ -197,6 +202,11 @@ public sealed class ImageActions
 	private void HandlePintaCoreActionsImageRotateCWActivated (object sender, EventArgs e)
 	{
 		Document doc = workspace.ActiveDocument;
+
+		if (doc.Selection.Visible) {
+			doc.TransformSelection (Document.SelectionTransform.RotateCW);
+			return;
+		}
 
 		tools.Commit ();
 
@@ -234,6 +244,11 @@ public sealed class ImageActions
 	{
 		Document doc = workspace.ActiveDocument;
 
+		if (doc.Selection.Visible) {
+			doc.TransformSelection (Document.SelectionTransform.Rotate180);
+			return;
+		}
+
 		tools.Commit ();
 
 		doc.RotateImage180 ();
@@ -244,6 +259,11 @@ public sealed class ImageActions
 	{
 		Document doc = workspace.ActiveDocument;
 
+		if (doc.Selection.Visible) {
+			doc.TransformSelection (Document.SelectionTransform.FlipVertical);
+			return;
+		}
+
 		tools.Commit ();
 
 		doc.FlipImageVertical ();
@@ -253,6 +273,11 @@ public sealed class ImageActions
 	private void HandlePintaCoreActionsImageFlipHorizontalActivated (object sender, EventArgs e)
 	{
 		Document doc = workspace.ActiveDocument;
+
+		if (doc.Selection.Visible) {
+			doc.TransformSelection (Document.SelectionTransform.FlipHorizontal);
+			return;
+		}
 
 		tools.Commit ();
 
