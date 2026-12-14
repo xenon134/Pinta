@@ -215,6 +215,20 @@ public sealed class ActionManager
 			tool_icon.IconName = e.Tool.Icon;
 			tool_name.SetText (e.Tool.Name);
 		};
+
+		// Transient/status text at the far end of the status bar (the
+		// bottom-right corner). ToolManager sets the active tool's help
+		// text here on activation; one-off confirmations (e.g. from the
+		// fill tool) overwrite it via ChromeManager.SetStatusBarText and
+		// stay until the next tool activation overwrites them.
+		Gtk.Label status_text = Gtk.Label.New (string.Empty);
+		status_text.Xalign = 1.0f;
+		status_text.Halign = Gtk.Align.End;
+		status_text.Hexpand = true;
+		status_text.Ellipsize = Pango.EllipsizeMode.End;
+		statusbar.Append (status_text);
+
+		chrome.StatusBarTextChanged += (_, e) => status_text.SetText (e.Text.Replace ("\n", " "));
 	}
 
 	public void RegisterHandlers ()

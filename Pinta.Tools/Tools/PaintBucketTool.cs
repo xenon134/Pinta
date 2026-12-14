@@ -25,6 +25,8 @@
 // THE SOFTWARE.
 
 using System;
+using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using Cairo;
 using Pinta.Core;
@@ -80,14 +82,21 @@ public sealed class PaintBucketTool : FloodTool
 		surf.Flush ();
 
 		// Color in any pixel that the stencil says we need to fill
+		long affected_pixels = 0;
+
 		Parallel.For (0, stencil.Height, y => {
 			var stencil_width = stencil.Width;
 			var dst_data = surf.GetPixelData ();
+			long row_count = 0;
 
 			for (var x = 0; x < stencil_width; ++x) {
-				if (stencil.Get (x, y))
+				if (stencil.Get (x, y)) {
 					dst_data[y * width + x] = color;
+					row_count++;
+				}
 			}
+
+			Interlocked.Add (ref affected_pixels, row_count);
 		});
 
 		surf.MarkDirty ();
@@ -102,5 +111,18 @@ public sealed class PaintBucketTool : FloodTool
 		document.Layers.ToolLayer.Clear ();
 		document.History.PushNewItem (hist);
 		document.Workspace.Invalidate ();
+
+		double total_pixels = (double) document.ImageSize.Width * document.ImageSize.Height;
+		double percent = affected_pixels * 100.0 / total_pixels;
+		string percent_text = affected_pixels == 0
+			? "0"
+			: percent < 0.1
+				? "<0.1"
+				: percent.ToString ("0.#", CultureInfo.InvariantCulture);
+
+		PintaCore.Chrome.SetStatusBarText (Translations.GetString (
+			"{0} px² affected ({1}% of the image)",
+			affected_pixels.ToString ("N0", CultureInfo.InvariantCulture),
+			percent_text));
 	}
 }
