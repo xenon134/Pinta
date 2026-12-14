@@ -57,6 +57,18 @@ public static class Mathematics
 		return offset / valueSpan;
 	}
 
+	/// <summary>Rounds a value to the given number of significant digits.</summary>
+	public static TNumber RoundToSignificantDigits<TNumber> (TNumber value, int significant_digits)
+		where TNumber : IFloatingPoint<TNumber>, ILogarithmicFunctions<TNumber>, IPowerFunctions<TNumber>
+	{
+		if (significant_digits < 1) throw new ArgumentOutOfRangeException (nameof (significant_digits));
+		if (value == TNumber.Zero || !TNumber.IsFinite (value)) return value;
+
+		TNumber exponent = TNumber.CreateChecked (significant_digits - 1) - TNumber.Floor (TNumber.Log10 (TNumber.Abs (value)));
+		TNumber scale = TNumber.Pow (TNumber.CreateChecked (10), exponent);
+		return TNumber.Round (value * scale) / scale;
+	}
+
 	public static Fraction<TInt> Clamp<TInt> (
 		Fraction<TInt> original,
 		Fraction<TInt> min,

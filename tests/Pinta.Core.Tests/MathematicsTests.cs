@@ -198,5 +198,25 @@ internal sealed class MathematicsTests
 		yield return new (3.0, 3.0, 10000.0, 3.0);
 	}
 
+	[TestCase (0.0, 2, 0.0)]
+	[TestCase (87.4, 2, 87.0)]
+	[TestCase (87.6, 2, 88.0)]
+	[TestCase (0.0837, 2, 0.084)]
+	[TestCase (0.004567, 2, 0.0046)]
+	[TestCase (99.96, 2, 100.0)]
+	[TestCase (12345.0, 2, 12000.0)]
+	[TestCase (-87.4, 2, -87.0)]
+	[TestCase (2.5, 1, 2.0)]
+	public void RoundToSignificantDigits_ComputesValues (double value, int digits, double expected)
+	{
+		Assert.That (Mathematics.RoundToSignificantDigits (value, digits), Is.EqualTo (expected).Within (1e-9));
+	}
+
+	[Test]
+	public void RoundToSignificantDigits_RejectsInvalidDigits ()
+	{
+		Assert.Throws<ArgumentOutOfRangeException> (() => Mathematics.RoundToSignificantDigits (1.0, 0));
+	}
+
 	// TODO: Add cases like NaN and infinity}
 }

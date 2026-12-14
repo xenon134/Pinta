@@ -113,12 +113,10 @@ public sealed class PaintBucketTool : FloodTool
 		document.Workspace.Invalidate ();
 
 		double total_pixels = (double) document.ImageSize.Width * document.ImageSize.Height;
-		double percent = affected_pixels * 100.0 / total_pixels;
-		string percent_text = affected_pixels == 0
-			? "0"
-			: percent < 0.1
-				? "<0.1"
-				: percent.ToString ("0.#", CultureInfo.InvariantCulture);
+		double percent = Mathematics.RoundToSignificantDigits (affected_pixels * 100.0 / total_pixels, 2);
+		string percent_text = percent.ToString ("G2", CultureInfo.InvariantCulture);
+		if (percent_text.Contains ('E'))
+			percent_text = "<0.01";
 
 		PintaCore.Chrome.SetStatusBarText (Translations.GetString (
 			"{0} px² affected ({1}% of the image)",
