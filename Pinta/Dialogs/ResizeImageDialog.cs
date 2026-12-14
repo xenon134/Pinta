@@ -59,10 +59,12 @@ public sealed partial class ResizeImageDialog
 	{
 		Gtk.SpinButton horizontalSpinner = Gtk.SpinButton.NewWithRange (1, int.MaxValue, 1);
 		horizontalSpinner.OnValueChanged += horizontalSpinner_ValueChanged;
+		horizontalSpinner.OnChanged += horizontalSpinner_Changed;
 		horizontalSpinner.SetActivatesDefaultImmediate (true);
 
 		Gtk.SpinButton verticalSpinner = Gtk.SpinButton.NewWithRange (1, int.MaxValue, 1);
 		verticalSpinner.OnValueChanged += verticalSpinner_ValueChanged;
+		verticalSpinner.OnChanged += verticalSpinner_Changed;
 		verticalSpinner.SetActivatesDefaultImmediate (true);
 
 		Gtk.Label horizontalUnits = CreateUnitsLabel ();
@@ -167,15 +169,12 @@ public sealed partial class ResizeImageDialog
 			? GetSelectionSize (workspace)
 			: workspace.ImageSize;
 
-		if (selection) {
-			horizontal_spinner.Value = reference_size.Width;
-			vertical_spinner.Value = reference_size.Height;
-		} else {
-			horizontal_spinner.Value = settings.GetSetting (SettingNames.RESIZE_IMAGE_WIDTH, reference_size.Width);
-			vertical_spinner.Value = settings.GetSetting (SettingNames.RESIZE_IMAGE_HEIGHT, reference_size.Height);
-		}
+		// Always start editing from the current size (100%): the image
+		// size, or the selection size when resizing a selection.
+		horizontal_spinner.Value = reference_size.Width;
+		vertical_spinner.Value = reference_size.Height;
 
-		aspect_checkbox.Active = settings.GetSetting (MaintainAspectKey, true);
+		aspect_checkbox.Active = true;
 
 		resampling_radios[Math.Clamp (
 			settings.GetSetting (ResamplingKey, 0),
@@ -222,35 +221,16 @@ public sealed partial class ResizeImageDialog
 		if (args.ResponseId != (int) Gtk.ResponseType.Ok)
 			return;
 
-		// Save settings for next time
-		Size newSize = GetResizeImageOptions ().NewSize;
-		settings.PutSetting (MaintainAspectKey, aspect_checkbox.Active);
+		// Save settings for next time. Size, percentage and aspect ratio
+		// are intentionally not saved: the dialog always opens at the
+		// current size, 100%, with the aspect ratio locked.
 		settings.PutSetting (UsePercentageKey, percentage_radio.Active);
-		settings.PutSetting (PercentageKey, use_percentage ? horizontal_spinner.GetValueAsInt () : 100);
-		settings.PutSetting (WidthKey, newSize.Width);
-		settings.PutSetting (HeightKey, newSize.Height);
 		settings.PutSetting (ResamplingKey, GetResamplingIndex ());
 	}
-
-	private string MaintainAspectKey => resizing_selection
-		? SettingNames.RESIZE_SELECTION_MAINTAIN_ASPECT
-		: SettingNames.RESIZE_IMAGE_MAINTAIN_ASPECT;
 
 	private string UsePercentageKey => resizing_selection
 		? SettingNames.RESIZE_SELECTION_USE_PERCENTAGE
 		: SettingNames.RESIZE_IMAGE_USE_PERCENTAGE;
-
-	private string PercentageKey => resizing_selection
-		? SettingNames.RESIZE_SELECTION_PERCENTAGE
-		: SettingNames.RESIZE_IMAGE_PERCENTAGE;
-
-	private string WidthKey => resizing_selection
-		? SettingNames.RESIZE_SELECTION_WIDTH
-		: SettingNames.RESIZE_IMAGE_WIDTH;
-
-	private string HeightKey => resizing_selection
-		? SettingNames.RESIZE_SELECTION_HEIGHT
-		: SettingNames.RESIZE_IMAGE_HEIGHT;
 
 	private string ResamplingKey => resizing_selection
 		? SettingNames.RESIZE_SELECTION_RESAMPLING
@@ -334,34 +314,48 @@ public sealed partial class ResizeImageDialog
 	}
 
 	private void verticalSpinner_ValueChanged (object? sender, EventArgs e)
-	{
-		if (value_changing)
-			return;
+		=> SyncHorizontal (vertical_spinner.Value);
 
-		if (!aspect_checkbox.Active)
+	private void horizontalSpinner_ValueChanged (object? sender, EventArgs e)
+		=> SyncVertical (horizontal_spinner.Value);
+
+	// Text changes fire per keystroke, while value-changed only fires on
+	// commit. Sync from the typed text so the other field follows live.
+	private void verticalSpinner_Changed (object? sender, EventArgs e)
+	{
+		if (int.TryParse (vertical_spinner.GetText ().Trim (), out int value))
+			SyncHorizontal (value);
+	}
+
+	private void horizontalSpinner_Changed (object? sender, EventArgs e)
+	{
+		if (int.TryParse (horizontal_spinner.GetText ().Trim (), out int value))
+			SyncVertical (value);
+	}
+
+	private void SyncHorizontal (double vertical_value)
+	{
+		if (value_changing || !aspect_checkbox.Active)
 			return;
 
 		value_changing = true;
 		// The image keeps its aspect ratio when both axes are scaled by the
 		// same percentage, so the percentages are simply kept in sync.
 		horizontal_spinner.Value = use_percentage
-			? vertical_spinner.Value
-			: (int) (vertical_spinner.Value * reference_size.Width / reference_size.Height);
+			? vertical_value
+			: (int) (vertical_value * reference_size.Width / reference_size.Height);
 		value_changing = false;
 	}
 
-	private void horizontalSpinner_ValueChanged (object? sender, EventArgs e)
+	private void SyncVertical (double horizontal_value)
 	{
-		if (value_changing)
-			return;
-
-		if (!aspect_checkbox.Active)
+		if (value_changing || !aspect_checkbox.Active)
 			return;
 
 		value_changing = true;
 		vertical_spinner.Value = use_percentage
-			? horizontal_spinner.Value
-			: (int) (horizontal_spinner.Value * reference_size.Height / reference_size.Width);
+			? horizontal_value
+			: (int) (horizontal_value * reference_size.Height / reference_size.Width);
 		value_changing = false;
 	}
 
